@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,10 +37,29 @@ func TestV820E2WSLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 订阅后推送一条消息应可达
-	bus.Publish("P-E2", "log", map[string]string{"level": "info", "text": "hello"})
+	// 订阅后推送一条消息应可达。
+	// 竞态修复：Dial 返回仅代表握手完成，服务端可能尚未执行 bus.Subscribe——
+	// 单次 Publish 在慢环境（CI）会丢消息。改为周期重发直到读到（读到即停）。
+	stopPub := make(chan struct{})
+	var stopOnce sync.Once
+	stopPublishing := func() { stopOnce.Do(func() { close(stopPub) }) }
+	defer stopPublishing()
+	go func() {
+		ticker := time.NewTicker(50 * time.Millisecond)
+		defer ticker.Stop()
+		bus.Publish("P-E2", "log", map[string]string{"level": "info", "text": "hello"})
+		for {
+			select {
+			case <-stopPub:
+				return
+			case <-ticker.C:
+				bus.Publish("P-E2", "log", map[string]string{"level": "info", "text": "hello"})
+			}
+		}
+	}()
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	_, msg, err := conn.ReadMessage()
+	stopPublishing() // 读到即停——重发 goroutine 不可计入后续 goroutine 基线断言
 	if err != nil {
 		t.Fatalf("推送应可达: %v", err)
 	}
