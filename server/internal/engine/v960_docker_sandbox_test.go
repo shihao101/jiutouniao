@@ -22,6 +22,11 @@ func dockerSkip(t *testing.T) {
 	if c.Run() != nil {
 		t.Skip("docker daemon 不可用")
 	}
+	// 镜像守卫：SBX 验收需要本地已构建 jiutouniao:latest（CI/裸机通常没有）——
+	// 缺失时 Skip 而非 FAIL，与「不可用即如实标注」的测试契约一致。
+	if exec.Command("docker", "image", "inspect", "jiutouniao:latest").Run() != nil {
+		t.Skip("jiutouniao:latest 镜像不存在——SBX 容器级验收需先 docker compose build")
+	}
 }
 
 // TestSBX01HostDataInvisible SBX-01：容器读不到宿主敏感路径（仅任务目录可见）。
