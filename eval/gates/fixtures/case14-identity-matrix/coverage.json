@@ -1,0 +1,4 @@
+[
+  {"endpoint": "/api/admin", "vuln_class": "越权", "status": "vulnerable", "notes": "匿名可达", "identity_ref": "idn-GHOST"},
+  {"endpoint": "/api/list", "vuln_class": "未授权访问", "status": "vulnerable", "notes": "stale-admin 失效凭据仍出阳性", "identity_ref": "idn-A3"}
+]

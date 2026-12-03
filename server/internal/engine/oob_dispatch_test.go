@@ -6,11 +6,11 @@ package engine
 import (
 	"context"
 	"net"
-	"time"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"jiutouniao/internal/config"
 	"jiutouniao/internal/events"
@@ -50,7 +50,7 @@ func oobDispatchFixture(t *testing.T, skillDir string) (*Orchestrator, *store.Pr
 	}
 	o := &Orchestrator{
 		cfg: cfg, store: st, bus: events.NewBus(), exec: exec, skills: skills,
-		heads: map[string]*Head{},
+		heads:   map[string]*Head{},
 		running: map[string]context.CancelFunc{}, tokens: map[string]int64{},
 		inputs: map[string][]string{}, loops: map[string][]string{},
 		liveP: map[string]*store.Project{}, projModel: map[string]string{},

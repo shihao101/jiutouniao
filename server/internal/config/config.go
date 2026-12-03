@@ -23,6 +23,7 @@ type Config struct {
 
 	// ---- 移植模块配置 ----
 	AuthToken         string  `json:"auth_token"`          // API 直连令牌（脚本/CI 用；Web 走账号密码+验证码）
+	AllowTokenQuery   bool    `json:"allow_token_query"`   // v8.2.0 R11：REST query 传 token 兼容开关（默认 false——token 进 URL 会落访问日志/代理日志/浏览器历史；/ws 握手不受此限）
 	AdminUser         string  `json:"admin_user"`          // Web 登录账号
 	AdminPassword     string  `json:"admin_password"`      // Web 登录密码
 	AdminPasswordHash string  `json:"admin_password_hash"` // 可选：sha256("jiutouniao$v1:"+密码) 十六进制；设置后 admin_password 不参与校验（推荐，配置中不存明文口令）
@@ -144,9 +145,16 @@ func (a AutonomyConfig) ShadowMode() bool { return a.Shadow != nil && *a.Shadow 
 type EngineConfig struct {
 	MaxStageIterations int `json:"max_stage_iterations"` // 每阶段 Agent 循环上限（预算封顶）
 	MaxConcurrentExec  int `json:"max_concurrent_exec"`  // 每项目并发命令执行上限
-	CommandTimeoutSec  int `json:"command_timeout_sec"`  // 单条命令默认超时
-	MaxOutputBytes     int `json:"max_output_bytes"`     // 命令输出截断阈值
-	ChatToolRounds     int `json:"chat_tool_rounds"`     // 对话指挥室单次回复的内部工具轮次上限（默认 24）
+	// v8.2.0 E6：批任务并发闸（run_batch 单批同时运行上限，默认 8；0/缺省=默认）
+	BatchConcurrency int `json:"batch_concurrency"`
+	// v8.2.0 回退开关（三态 *bool：nil=默认 active）
+	ReplayMtime       *bool `json:"replay_mtime"`        // S8：read_file 回放键 mtime 绑定
+	ReceiptStructured *bool `json:"receipt_structured"` // v8.3.0 C3：nuclei/httpx 回执结构化摘要（fail-open）
+	ReceiptCslim      *bool `json:"receipt_cslim"`      // v8.3.4：cslim 工具感知语义压缩（anomaly 100% 保留离群点；fail-open）
+	OutputLimiter     *bool `json:"output_limiter"`      // E3：同步命令输出限流
+	CommandTimeoutSec int   `json:"command_timeout_sec"` // 单条命令默认超时
+	MaxOutputBytes    int   `json:"max_output_bytes"`    // 命令输出截断阈值
+	ChatToolRounds    int   `json:"chat_tool_rounds"`    // 对话指挥室单次回复的内部工具轮次上限（默认 24）
 
 	// v2.6 速度纪律引擎保证
 	CmdHardCapSec        int   `json:"cmd_hard_cap_sec"`       // 同步命令硬上限秒数（默认 1800=30min）；超出被钳制，长任务应走 run_async
@@ -186,7 +194,14 @@ type EngineConfig struct {
 	// 改写历史曾致 3.5M 全价重发，实测报告 §C1）。
 	CompactionTargetPct int      `json:"compaction_target_pct"`
 	ConvergenceRounds   int      `json:"convergence_rounds"`    // v7.7.0 P1 收敛驱动收口：连续 N 轮无新增确证产出即注入收敛信号（默认 3；0=关闭）
-	ResumeGrantPct      int      `json:"resume_grant_pct"`      // v7.7.2 手动续跑预算授予幅度：上限的百分比（默认 25；0=关闭授予，续跑前须手动提额）
+	ResumeGrantPct      int      `json:"resume_grant_pct"`
+	// v9.4.0（方案 V1.0 P0-04 SBX-07）：生产模式任务级隔离强制——true 时 SandboxRunner 未装配
+	// 则拒绝启动项目（开发模式缺省 false，LocalExecutor 渐进迁移）。
+	SandboxRequired bool `json:"sandbox_required"`
+	// v9.6.0（方案 V1.0 P0-04 R3）：容器级沙箱参数——任务镜像复用主镜像（工具同树）、
+	// 网络模式默认 none（fail-closed，按任务声明放通需显式配置）。
+	SandboxImage   string `json:"sandbox_image"`
+	SandboxNetwork string `json:"sandbox_network"`
 	ProbeTiering        *bool    `json:"probe_tiering"`         // v7.7.1 红队模式：低产出合规类（基线类）一轮探针后深化不再计产出（收敛 idle 累积→预算让渡高价值族；默认 true；false=合规模式，行为与旧版一致）
 	BaselineTierClasses []string `json:"baseline_tier_classes"` // v7.7.1 基线类清单（vuln_class/endpoint 子串匹配；默认 C-24 TLS/邮件安全 + C-25 安全头——实测 no_issue_found 大头、产出全低危）
 
@@ -201,13 +216,14 @@ type EngineConfig struct {
 	// v4.8 W5 行为预算器：批量动作配额与冷却（完全静默冷却协议）——防批量空转浪费轮次
 	// 并触发目标封锁（arjun/httpx 类教训的引擎级兜底）。<=0 视为默认。
 	BatchQuotaPer10Min int `json:"batch_quota_per_10min"` // 每 10 分钟批量动作上限（默认 12）
+	ChannelPool        []string `json:"channel_pool"`      // v8.4.0 方案v2 §3.1：备用出口池（主出口外的换道序列；与数据目录 exit-pool.json 合并注入上下文）
 	BatchCooldownMin   int `json:"batch_cooldown_min"`    // 超限冷却时长分钟（默认 5）
 
 	// v4.6 T3/H：ROE Profile 路径（治理参数化，§3）——引擎加载校验并把运行时含义注入上下文包；
 	// 非法即启动失败（fail-fast）。空=未启用（默认护栏口径）。
 	ROEProfilePath string `json:"roe_profile_path"`
 
-	// v5.3.1：Execution Profile 声明文件路径——双运行模式（production_safe/isolated_lab）的
+	// v5.3.1/v8.0.0：Execution Profile 声明文件路径——执行档（production_safe/redteam）的
 	// 单一事实源，引擎逐动作强制校验。空=默认 policies/execution-profiles.yaml；
 	// 缺失或非法即启动失败（fail-fast，与 ROE Profile 同口径）。
 	ExecutionProfilesPath string `json:"execution_profiles_path"`
@@ -225,7 +241,7 @@ type EngineConfig struct {
 	// 下发吃前缀缓存，S1 越界调用由既有 s1ActionGate 治理链拒绝——Manus「mask 不 remove」）。
 	ToolMaskMode string `json:"tool_mask_mode"`
 
-	// C1 技能索引分阶注入：full（默认——146 技能全量索引常驻，现行口径）| staged（≤30 行
+	// C1 技能索引分阶注入：full（默认——全量技能索引常驻，现行口径）| staged（≤30 行
 	// 阶段相关技能提示 + load_skill query 检索；低置信度自动回退全量）。默认 full：
 	// 启用前须过 eval 盲挖指标回归（方案核对结论 C1 单独灰度条款）。
 	SkillIndexMode string `json:"skill_index_mode"`
@@ -235,7 +251,7 @@ type EngineConfig struct {
 	ReadFileSpill *bool `json:"read_file_spill"`
 
 	// C3 上下文包无上限块设顶（完整内容仍在文件/库内，可 read_file/search_memory 取回）
-	PackSummaryCap  int `json:"pack_summary_cap"`  // 既往阶段 Summary 上限字符（默认 800；<=0=不设顶回旧口径）
+	PackSummaryCap  int `json:"pack_summary_cap"`  // 既往阶段 Summary 上限字符（0/缺省=默认 800；负数=不设顶回旧口径）
 	PackCoverageCap int `json:"pack_coverage_cap"` // 覆盖明细 vulnerable/needs_follow_up 上限条数（默认 30）
 	PackSubtaskCap  int `json:"pack_subtask_cap"`  // 子任务计划上限条数（默认 25）
 	SprintVTCap     int `json:"sprint_vt_cap"`     // 冲刺消息 VT 枚举上限条数（默认 15，与上下文包 VT 块同口径）
@@ -296,12 +312,67 @@ type GuardConfig struct {
 	EnforceS6Deliverables       *bool `json:"enforce_s6_deliverables"`         // v6.7.0 S6-⑥s6 命名交付物条件核验：有立足点信号的项目收口要求权限矩阵+横向路径图或 N/A 声明（无立足点零要求）
 	EnforceS7StrictFollowUpPool *bool `json:"enforce_s7_strict_followup_pool"` // v6.8.0 S7-①G3 待续清单回灌门 strict pool：处置池=s7- 前缀交付物∪s7 开工后新增/修改文件∪report.md（false 回退 deliverables 全目录旧池口径——上游交付物端点关键词不再天然满足处置对账）
 	EnforceS8FindingReportRecon *bool `json:"enforce_s8_finding_report_recon"` // v6.9.0 S8-③反向对账门：逐条 findings 的归一化标题前缀或 F- 编号须在 report.md 有归宿留痕（R- 条目/待验证小节/定级表映射并入 R-xx）——报告↔findings 1:1 的另一半（正向门 R≤findings 只拦多记，本门拦漏报；false 回退旧口径仅正向门）
+	EnforceRefutationCheck      *bool `json:"enforce_refutation_check"`      // v9.0.0（方案 §13 v9.0）：反证门——高危确证零反证检查确定性拒绝（替代解释未排除不得确证）
+	EnforceClaimsReverify       *bool `json:"enforce_claims_reverify"`       // v9.0.0（方案 §13 v9.0 Evidence 校验）：s8 收口期确证发现 claims 判据串复验——证据文件缺失或判据漂移即拦截（防登记后证据变更导致确证悬空）
+	EnforceIdentityMatrix       *bool `json:"enforce_identity_matrix"`       // v8.9.0（方案 §6.2/P2-02）：灰盒身份矩阵缺口门——≥2 有效认证类身份而覆盖零身份维即拦截（匿名/单身份项目不受影响）
+	EnforceS8KeyFigureRecon     *bool `json:"enforce_s8_key_figure_recon"`     // v8.8.0 P0-06（方案 §14.1）：报告关键数字对账门——报告显式声明的端点/矩阵单元/发现/证据文件/时间线/资产数与引擎统计（keyFigures）逐标签比对，漂移即拦截并给权威值（无标签不虚构要求）
 	EnforceSpecClosure          *bool `json:"enforce_spec_closure"`            // v6.6.0 SP-②专项确定性收口门：前置契约登记+点名交付物+条目三态清单存在性（豁免：无适用资产走前提不成立路径）
 	EnforceROERuntime           *bool `json:"enforce_roe_runtime"`             // ⑧ROE 运行时门：时间窗/连接预算/冷却（rotation 未接入时标注 unenforced）
 	RequireS1ROEAck             *bool `json:"require_s1_roe_ack"`              // ⑩ROE 红线确认门：确认前任何命令通道拒绝
+	ScopeSubdomainInherit       *bool `json:"scope_subdomain_inherit"`         // v8.4.0 方案v2 §2.8 根域授权继承：授权条目中的裸根域自动覆盖其子域（默认 true；false 回退精确匹配旧口径）。继承根=目标行+in_scope 资产，IP/通配/影子资产不参与
+	EnforceL0FleetBaseline      *bool `json:"enforce_l0_fleet_baseline"`       // v8.4.0 方案v2 §4.1 L0 舰队基线门：tested 主机×五探针族（bundle/sourcemap、敏感路径簇、管理面、安全头、方法位）强制留痕——缺留痕不得标记 tested
+	EnforceTerminalDepthStates  *bool `json:"enforce_terminal_depth_states"`   // v8.4.0 方案v2 §4.3 三态退出：覆盖台账「按需深化」类开放式承诺必须带复测卡/VT/deferred 归宿，开放式状态阻塞收口
+	EnforceDeliverableLint      *bool `json:"enforce_deliverable_lint"`        // v8.4.0 方案v2 §2.2 交付物完成度门：deliverables/*.md 未回填占位符/待填标记拒收 + 引用 evidence 路径存在性核验
+	EnforceTicketHardClosure    *bool `json:"enforce_ticket_hard_closure"`     // v8.4.0 方案v2 §2.4 工单硬闭环：approved L2 工单必须有使用痕迹或作废申报，缺一阻塞收口
+	EnforceSiblingRecon         *bool `json:"enforce_sibling_recon"`           // v8.4.0 方案v2 §2.6 多项目交叉对账：同根域兄弟项目有 findings 而报告无交叉对账呈现 → 拦截
+	EnforceSpecAA1Probe         *bool `json:"enforce_spec_a1_probe"`           // v8.4.0 方案v2 §4.4 specA A1 自动测绘门：范围内 AI 特征资产在场而 specA 零覆盖单元 → 拦截（测绘强制，豁免须附证据）
+	EnforceRetestAssertion      *bool `json:"enforce_retest_assertion"`       // v8.4.0 方案v2 §4.5 复测卡断言脚本门：修复验证类 pending/deferred 复测卡必须附就绪断言脚本（poc/retest-*.sh）
 	RequireS1OOBChannel         *bool `json:"require_s1_oob_channel"`          // ⑪OOB 条件收口门：项目要求 OOB 时核验 channel 产物
 	LessonBehaviorPerTarget     *bool `json:"lesson_behavior_per_target"`      // ⑮教训行为类逐目标检索（false 恢复全局单值旧排序）
 	AssetMetadataValidation     *bool `json:"asset_metadata_validation"`       // ⑳资产台账字段校验（APP/小程序/云账号按类型必填最小字段集）
+
+	// v7.9.0（docs/优化方案_多目标全覆盖与反幻觉能力总案_v7.8.0_20261128.md）：
+	// 多目标全覆盖 × 能力增强 × 反幻觉——实证某 21 目标多银行项目（2026-11）三层根因（纪律无门/能力未接线/数字手写）。
+	EnforceCoverageGate        *bool `json:"enforce_coverage_gate"`        // G2 目标级全覆盖硬门：多目标项目 s4/s8 收口校验「目标×T0类」有单元或 blocker 码
+	EnforceSubtaskArtifacts    *bool `json:"enforce_subtask_artifacts"`    // G4 子任务 finished 声明产物（artifacts 参数）存在性校验——ST-8CBE464926 状态与产物不一致实证
+	EnforceIdentifierWhitelist *bool `json:"enforce_identifier_whitelist"` // H5 标识符白门：report.md 基域已授权但主机未登记（typo/未测绘）→ 拦截
+	CoverageV54                *bool `json:"coverage_v54"`                 // G1 覆盖条目 category/targets 引擎写侧增强（category 按 vuln_class 白名单映射）
+	ClassesV850                *bool `json:"coverage_classes_v850"`        // v8.5.0 G1/P0-4：classes 结构化类声明——T0 映射类必填+全量白名单校验（消灭 L2 关键字顶多类）
+	DepthMatrixV850            *bool `json:"depth_matrix_v850"`
+	// v8.7.0 阶段A 三道新门（docs/优化方案_提示词与技能库简化_三视角_v8.7.0 §一 G1）：
+	ChannelSnapshotGate *bool `json:"channel_snapshot_gate"` // G1.2 通道快照门：channel_blocked 判定前须留快照或显式豁免
+	BehaviorClassGate   *bool `json:"behavior_class_gate"`   // G1.3 行为类分型门：s1 交付物须含 behavior_class 判定行
+	HandoverQuadGate    *bool `json:"handover_quad_gate"`    // G1.4 移交四元组门：s7 移交清单须含位置/指纹/清理命令/验证命令
+	FanoutHint          *bool `json:"fanout_hint"`           // G1.6 并行扇出软提示：s4 固定节点零扇出提醒（不拦截）
+	SkillPreload        *bool `json:"skill_preload"`        // R1 技能预载：s4 按目标特征预载 ≤8 技能正文            // v8.5.0 S3/S4：深度门槛矩阵+假设密度门——深度类 ruled_out 终态要求 depth≥类最低梯级且假设密度≥阈值
+	SurfaceGateV850            *bool `json:"surface_gate_v850"`            // v8.5.0 G3/P2-10：surface 方法账收口门——多目标 s4/s8 校验 surface.json 五维枚举方法，缺失/缺维即拦截
+	CellsV60                   *bool `json:"cells_v60"`                    // v8.5.0 G1/P1-6：格子账本读侧接线开关——s8 草稿 coverageCells 块与 update_coverage 回执格子前沿行（false=省略两处读侧输出）
+	TdiV860                    *bool `json:"tdi_v860"`
+	SplitBudgetV860            *bool `json:"split_budget_v860"`        // v8.6.0 S2/P1-6：阶段预算双池（探索≥40% 深化≤60%，false=单池）
+	DynamicDepthCapV860        *bool `json:"dynamic_depth_cap_v860"`    // v8.6.0 S1/P1-10：TDI 驱动动态深化帽（false=固定 25% 帽+3 轮限额）                    // v8.6.0 G1/P0-5：TDI 难度指数接入 rerankSubtasks 与上下文包决策建议（false=纯覆盖状态打分）
+	HostGateOrderedBuckets     *bool `json:"host_gate_ordered_buckets"`    // v8.5.0 G5 回退开关——false 恢复旧桶序与旧免测口径（channel_blocked 计入失败台账、窗口取 FirstSeen/LastSeen）
+	ChannelEscalation          *bool `json:"channel_escalation"`           // S4 通道升级卡：channel_blocked/blocked_waf 单元首次登记即建换通道复测卡
+	AssetFingerprintHook       *bool `json:"asset_fingerprint_hook"`       // S5/R4 资产指纹钩子：版本指纹→CVE 对照任务卡 + 无自述面目标→五轨任务卡
+	S8EngineDrafts             *bool `json:"s8_engine_drafts"`             // R1/R2/R3 s8 引擎草稿：attack-graph.engine.md + 解锁项与扩权工单（台账投影，模型复核）
+
+	// v8.2.0 三视角审计整改回退开关（三态 *bool：nil=默认 active；显式 false 才回退）：
+	EngineHardDenyUnified *bool `json:"engine_harddeny_unified"` // R1：审批裁决与 FORBIDDEN/HighRisk 特征库同源（main 装配侧消费）
+	SensitiveNormalized   *bool `json:"sensitive_normalized"`    // R2：敏感面判定 shell 词法归一
+	CredExfilGuard        *bool `json:"cred_exfil_guard"`        // R6：凭据中介文件外带面封堵（scopeGate/stripDNS/嵌套替换扫描）
+	WriteFileGate         *bool `json:"write_file_gate"`         // R7：write_file 通道执行档写禁则+审批
+	ToolOutputIsolation   *bool `json:"tool_output_isolation"`   // R8：工具回执 untrusted 标签包裹（OOB 消毒不随此开关）
+	RoeFullInjection      *bool `json:"roe_full_injection"`      // S2：ROE/授权范围全文注入
+	LootMaskGuard         *bool `json:"loot_mask_guard"`         // S7：record_loot 掩码引擎校验
+	EnforceFactEvidence   *bool `json:"enforce_fact_evidence"`   // v8.3.2 D6：黑板 confirmed 证据校验
+	EnforceFindingEvidence *bool `json:"enforce_finding_evidence"` // v8.8.0 P0-05（方案 §14.1）：确证 Finding 证据硬校验——claims/poc/本阶段真实动作证据/evidence 文件引用至少一类，零证据确证拒绝
+	EnforceS7Deliverables *bool `json:"enforce_s7_deliverables"` // v8.3.2 D4：s7 命名交付物存在性门
+	EnforceUploadRegistry *bool `json:"enforce_upload_registry"` // v8.3.2 D3：s5 上传登记承接提示门
+
+	// v8.1.0（docs/优化方案_主机覆盖对账门_可达即必测_v8.1.0_20261129.md）：
+	// 可达即必测——主机级覆盖对账（某多目标项目 2026-11 实证：22 指纹机零处置/67 活机零测试转轮）。
+	EnforceHostCoverageGate     *bool `json:"enforce_host_coverage_gate"`     // 主机覆盖对账门：s2/s4/s8 收口校验每台 in_scope 主机落七桶，alive_untested/unverified 拦截
+	HostGateMinHosts            int   `json:"host_gate_min_hosts"`            // 门生效最小 in_scope 主机台数（默认 5；防小项目/测试夹具误触）
+	HostReachabilityMinAttempts int   `json:"host_reachability_min_attempts"` // unreachable 免测最少跨时点探测失败台账条数（默认 2；不足降级 unverified）
 }
 
 // FlagOrDefault 三态布尔取值：nil=默认值；显式 false 才回退（v6.1.0 配置约定）。
@@ -429,8 +500,8 @@ func (c *Config) applyDefaults() {
 	if c.LLM.RequestTimeoutSec <= 0 {
 		c.LLM.RequestTimeoutSec = 300
 	}
-	if c.LLM.MaxRetries <= 0 {
-		c.LLM.MaxRetries = 4
+	if c.LLM.MaxRetries == 0 {
+		c.LLM.MaxRetries = 4 // v8.2.0 E9：仅缺省归一；显式负值=禁用重试（client.go 单次尝试语义）直通
 	}
 	if c.LLM.RetryBaseSec <= 0 {
 		c.LLM.RetryBaseSec = 2
@@ -443,7 +514,10 @@ func (c *Config) applyDefaults() {
 	}
 	// v7.5.0 Token 成本总案默认值（E2/B2/C1/C3/C6——默认值=现行口径或方案核对结论的安全侧）
 	if c.LLM.AuxMaxTokens <= 0 {
-		c.LLM.AuxMaxTokens = 4096 // v7.5.2：思考型模型 reasoning 预算（1024 下 glm-5.3 类正文恒空——红蓝环/参谋/反思全瞎的总根因）
+		// v8.3.1 F2（监控某 tokens 耗尽项目实证 P1）：4096→8192——glm-5.3-flash 思考模式
+		// 4096 下 reasoning 仍吃光预算正文恒空（红蓝环/反思门确定性空回复 fail-fast 后
+		// 需要预算本身够用）；非思考模型多出配额不产生实际成本（按量计费）。
+		c.LLM.AuxMaxTokens = 8192
 	}
 	// v7.6.0（A1③ 防回退）：辅助输出下限护栏——思考型模型把预算耗在 reasoning 上，配置低于
 	// 2048 会复现「正文恒空」故障（实证的两个实战项目：1024 下 27 次调用零产出）。
@@ -451,17 +525,26 @@ func (c *Config) applyDefaults() {
 		log.Printf("[config] aux_max_tokens=%d 低于思考型模型安全下限，已抬升至 2048（v7.6.0 A1 防回退）", c.LLM.AuxMaxTokens)
 		c.LLM.AuxMaxTokens = 2048
 	}
-	if c.Engine.ToolMaskMode != "stable" {
-		c.Engine.ToolMaskMode = "trimmed" // B2：默认保持现行裁剪口径；stable 需显式开启
+	// v8.3.0 A5（提速降本方案）：stable 默认启用——47 工具恒定下发吃前缀缓存；
+	// S1 越界由工具门+治理门双保护（v7.6.0 E7"隐藏≠拦截"已修，掩码仅为 UX）；
+	// 显式 "trimmed" 仍被尊重（回退口径）。
+	if c.Engine.ToolMaskMode != "trimmed" {
+		c.Engine.ToolMaskMode = "stable"
 	}
 	if c.Engine.SkillIndexMode != "staged" {
 		c.Engine.SkillIndexMode = "full" // C1：默认全量索引；staged 须过 eval 盲挖回归后开启（方案核对结论）
 	}
-	if c.Engine.PackSummaryCap < 0 {
-		c.Engine.PackSummaryCap = 0
-	}
+	// v8.2.0 E9：负值=不设顶直通（引擎侧 sumCap>0 判定即无上限），不再吞成 0→800；
+	// 0/缺省=默认 800；注释同步口径（原注释「<=0=不设顶」与实现矛盾）
 	if c.Engine.PackSummaryCap == 0 {
 		c.Engine.PackSummaryCap = 800 // C3：800 字符保骨架，完整版在交付物文件内
+	}
+	// v8.2.0 E9（三视角审计·工程 F4）：host_gate 两项补 applyDefaults（消除引擎侧双源 fallback）
+	if c.Guard.HostGateMinHosts == 0 {
+		c.Guard.HostGateMinHosts = 5
+	}
+	if c.Guard.HostReachabilityMinAttempts == 0 {
+		c.Guard.HostReachabilityMinAttempts = 2
 	}
 	if c.Engine.PackCoverageCap <= 0 {
 		c.Engine.PackCoverageCap = 30
@@ -472,8 +555,10 @@ func (c *Config) applyDefaults() {
 	if c.Engine.SprintVTCap <= 0 {
 		c.Engine.SprintVTCap = 15
 	}
-	if c.Engine.PackBudgetMode != "strict" {
-		c.Engine.PackBudgetMode = "legacy" // C6：默认不设顶；strict 低优先级块参与压缩
+	// v8.3.0 A2（提速降本方案）：strict 默认启用——v8.2.0 S9 已修复候选 open/教训块
+	// 省略缺陷（启用阻塞消除）；显式 "legacy" 仍被尊重（回退口径）。
+	if c.Engine.PackBudgetMode != "legacy" {
+		c.Engine.PackBudgetMode = "strict"
 	}
 	if c.Engine.PackStrictBytes <= 0 {
 		c.Engine.PackStrictBytes = 60 * 1024 // C6：strict 触发阈值（默认 60KB）
@@ -657,6 +742,21 @@ func (c *Config) applyDefaults() {
 	setTrue(&c.Guard.EnforceSpecClosure)
 	setTrue(&c.Guard.EnforceROERuntime)
 	setTrue(&c.Guard.RequireS1ROEAck)
+	setTrue(&c.Guard.EnforceFindingEvidence) // v8.8.0 P0-05：零证据确证拒绝（缺省 true，显式化防 nil 消费）
+	setTrue(&c.Guard.EnforceIdentityMatrix) // v8.9.0：灰盒身份矩阵缺口门（缺省 true，显式化防 nil 消费）
+	setTrue(&c.Guard.EnforceClaimsReverify) // v9.0.0：确证 claims 收口复验（缺省 true，显式化防 nil 消费）
+	setTrue(&c.Guard.EnforceRefutationCheck) // v9.0.0：反证门（缺省 true，显式化防 nil 消费）
+	setTrue(&c.Guard.EnforceS8KeyFigureRecon) // v8.8.0 P0-06：报告关键数字对账门（缺省 true，显式化防 nil 消费）
+	// v8.4.0 方案v2 新增旗标归一化（缺省 true——与 FlagOrDefault 兜底同口径，显式化防
+	// 未来直接读字段的消费方拿到 nil）
+	setTrue(&c.Guard.ScopeSubdomainInherit)
+	setTrue(&c.Guard.EnforceL0FleetBaseline)
+	setTrue(&c.Guard.EnforceTerminalDepthStates)
+	setTrue(&c.Guard.EnforceDeliverableLint)
+	setTrue(&c.Guard.EnforceTicketHardClosure)
+	setTrue(&c.Guard.EnforceSiblingRecon)
+	setTrue(&c.Guard.EnforceSpecAA1Probe)
+	setTrue(&c.Guard.EnforceRetestAssertion)
 	setTrue(&c.Guard.RequireS1OOBChannel)
 	setTrue(&c.Guard.LessonBehaviorPerTarget)
 	setTrue(&c.Guard.AssetMetadataValidation)
@@ -710,8 +810,13 @@ var defaultForbidden = []string{
 	`rm\s+-fr\s+/`, `rm\s+-r\s+-f\s+/`, `rm\s+(-[a-zA-Z]+\s+)*--recursive\b[^|;]*--force\b[^|;]*\s+/`,
 	`rm\s+(-[a-zA-Z]+\s+)*--force\b[^|;]*--recursive\b[^|;]*\s+/`,
 	`mkfs`, `:\(\)\{.*\};:`,
-	// v5.1.2：dd 落盘目标扩到 vd/nvme/hd（原仅 /dev/sd）
-	`dd\s+if=.+of=/dev/(sd|vd|hd|nvme|disk)`,
+	// v5.1.2：dd 落盘目标扩到 vd/nvme/hd（原仅 /dev/sd）；v8.2.0 R5：语序无关 + mapper/泛设备
+	`\bdd\b[^|;]*\bof=\s*/dev/`,
+	// v8.2.0 R5（三视角审计·红队 A5）语义化补全——格式化族 / 断电族 / 防火墙清空族 / 缓存销毁族
+	`mke2fs|mkswap|wipefs`,
+	`poweroff|(^|[\s;])init\s+0(\s|$)`,
+	`nft\s+flush|ip6tables\s+(-F|-X|-Z|--flush)|iptables\s+(-X|-Z|--flush)`,
+	`(?i)flushall|mysqladmin\s+[^|;]*\sdrop\b`,
 	`shutdown|reboot|halt\b`, `iptables\s+-F`, `ufw\s+reset`,
 	`DROP\s+DATABASE`, `TRUNCATE\s+TABLE`, `--forkbomb`,
 	// v2.3.0：无 WHERE 的全表 DELETE / DROP TABLE / TRUNCATE（防误伤全表数据）
@@ -722,7 +827,16 @@ var defaultForbidden = []string{
 var defaultHighRisk = []string{
 	`exploit|payload|meterpreter|reverse_shell|bind_shell`,
 	`nc\s+-.*-e|ncat\s+-e|bash\s+-i\s+>&`, `sshpass|hydra|medusa`,
-	`sqlmap\s+.*(--dump|--os-shell)`, `mimikatz|secretsdump|hashdump`,
+	// v8.2.0 R5（三视角审计·红队 A5）：远控/横向/爆破工具全形态——字面变体（nc.traditional -e、
+	// msfvenom 生成、impacket 族、socat EXEC）原全落 L1 自动批准。nc 双模式：旗标紧随/旗标后置，
+	// 同时覆盖 -lvpe 簇（旧 nc\s+-.*-e 需两个 dash，nc -e 本身即漏）
+	`\bnc[a-z.]*\s+-[a-z]*e(\s|$)`, `\bnc[a-z.]*\s+[^|;]*\s+-[a-z]*e(\s|$)`,
+	`socat`, `msfvenom`,
+	`impacket-`, `patator|ncrack`,
+	`sqlmap\s+.*(--dump|--os-shell|--os-cmd|--os-pwn|--file-write|--file-read)`,
+	// v8.2.0 R5：dd 任意落盘目标（设备目标已进 FORBIDDEN；文件落盘仍需 L2 审批留痕）
+	`\bdd\b[^|;]*\bof=`,
+	`mimikatz|secretsdump|hashdump`,
 	`\.\/.*poc|python3?\s+.*poc`, `横向|提权|getshell`,
 	// v2.3.0：破坏性 SQL 与强制删除一律 L2（审批可见；ROE 禁止破坏性写入时由智能体纪律拒绝）
 	`DELETE\s+FROM`, `DROP\s+TABLE`, `TRUNCATE\s+`,
@@ -733,6 +847,11 @@ var defaultHighRisk = []string{
 	`tee\s+/(etc|usr|bin|sbin|lib|var)/`,
 	`>\s*/(etc|usr/lib|usr/local/bin)/`,
 	`xargs\s+(ba|z|da)?sh\b`,
+	// v8.2.0 R4（三视角审计·红队 A3）："模板即代码"形态强制 L2——NSE 自带 os.execute、
+	// nuclei code 协议模板可执行 shell；engine 档 L1 自动批准会使其零摩擦执行，升 L2 后
+	// 经同源特征库在裁决层 fail-closed（redteam 档逐项审批留痕）。工作区内相对模板不升 L2。
+	`nmap\s+[^|]*--script(-args|-updatedb)?(\s|=)`, `nmap\s+[^|]*\s-sC(\s|$)`,
+	`nuclei\s+[^|]*\s-code(\s|$)`, `nuclei\s+[^|]*\s-t\s+(~|/)`,
 }
 
 var defaultMedRisk = []string{
@@ -756,7 +875,9 @@ var defaultReadOnly = []string{
 	"python3 --version", "pip list", "ls -", "cat/", "sort", "uniq",
 	"cut", "tr", "ps", "ss -", "netstat ", "stat", "diff",
 	"date", "du -", "df -", "sha256sum", "md5sum", "sleep ",
-	"tee", "traceroute", "tracepath",
+	// v8.2.0 R3（三视角审计·红队 A2）：tee 移出 L0——tee 本质是写命令，相对路径写盘
+	// 归 L1 审批（engine 档自动放行仍可用）；管道暂存可用 head/tail/grep 纯读工具替代
+	"traceroute", "tracepath",
 	// v3.3.0 manual 摩擦回补：纯读文本/编码工具进白名单（管道高频；无命令执行面——
 	// awk 有 system()、xargs 可执行、sed 有 w 写盘，维持 L1 不放）
 	"jq", "base64", "xxd", "hexdump", "od", "column", "rev", "nl",
@@ -767,7 +888,9 @@ var defaultReadOnly = []string{
 // （config.json / 环境变量 / bbolt 库 / SSH 凭据）；② 目标侧凭据文件被无声自动执行。
 // 属「宁严勿松」的可配置项（config.json guard.sensitive 覆盖）。
 var defaultSensitive = []string{
-	`/app/config\.json`, `secret\.key`, `jiutouniao\.db`, // 引擎自身配置/密钥/记忆库
+	// v8.2.0 R2（三视角审计·红队 A1）：config.json/.env 改为无路径锚定的裸特征——
+	// 原 /app/ 硬编码路径与实际部署不符产生漏报；裸特征宁严勿松（误伤仅=降级 L2 审批）。
+	`config\.json`, `\.env\b`, `secret\.key`, `jiutouniao\.db`, // 引擎自身配置/环境文件/密钥/记忆库
 	`/proc/(self|\d+)/environ`,
 	// v5.1.2：敏感面 glob/穿越绕过补口（cat /proc/1/en*、/proc/1/../1/environ 类变体）
 	`/proc/[^ ]*en(vir|\*)`,

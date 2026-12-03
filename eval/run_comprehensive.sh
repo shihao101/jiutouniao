@@ -16,6 +16,8 @@ python3 $J/eval/gates/file_layer_check.py >/tmp/file_$RUN_ID.log 2>&1
 step $? "文件层核查 $(grep '文件层核查' /tmp/file_$RUN_ID.log)"
 python3 $J/eval/gates/skill_retrieval_gate.py >/tmp/skillret_$RUN_ID.log 2>&1
 step $? "技能检索准确率门 $(tail -1 /tmp/skillret_$RUN_ID.log)"
+python3 $J/eval/gates/run_all_gates.py --fptest >/tmp/fp_$RUN_ID.log 2>&1
+step $? "误报回归集 v9.0.0 $(tail -1 /tmp/fp_$RUN_ID.log)"
 python3 $J/scripts/e2e_loop_check.py --selftest >/tmp/e2e_$RUN_ID.log 2>&1
 step $? "端到端闭环门自测 $(tail -1 /tmp/e2e_$RUN_ID.log)"
 python3 $J/eval/roe/roe_validate.py $J/eval/roe/roe-profile.example.yaml >/tmp/roe_$RUN_ID.log 2>&1

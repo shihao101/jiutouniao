@@ -122,6 +122,7 @@ RUN printf '#!/bin/sh\n# v5.7.3：恢复底座预装 go 工具目录（/etc/prof
 # 不在 Docker 默认 bounding set → exec EPERM，智能体报「nmap 二进制存在但容器权限受限」）；
 # 剥离后 root 自带 cap_net_raw，nmap -sS/-sV 全功能不受影响。脚本保留在镜像内可随时重跑。
 COPY tools-extra/strip-fcaps.py /usr/local/bin/strip-fcaps
+COPY tools-extra/browser-farm.py /opt/tools/browser-farm.py
 RUN chmod +x /usr/local/bin/strip-fcaps && python3 /usr/local/bin/strip-fcaps
 
 # v2.5：Kali 正版 sqlmap 优先；仅当底座缺失 sqlmap 时回退 vendored 源码（tools-extra/sqlmap 随包分发）
@@ -140,7 +141,6 @@ COPY tools-extra/field-exposure.py /opt/tools/field-exposure.py
 COPY tools-extra/authz-matrix-roles.py /opt/tools/authz-matrix-roles.py
 COPY tools-extra/logic-invariant.py /opt/tools/logic-invariant.py
 COPY tools-extra/exit-pool.py /opt/tools/exit-pool.py
-COPY tools-extra/browser-farm.py /opt/tools/browser-farm.py
 COPY tools-extra/jsvm-challenge-solver.py /opt/tools/jsvm-challenge-solver.py
 COPY browser-kit/channel-heartbeat.py /opt/tools/browser-kit/channel-heartbeat.py
 RUN chmod +x /opt/tools/sqlmap/sqlmap.py 2>/dev/null; \
@@ -162,9 +162,11 @@ COPY wheelhouse/jwttool/ /tmp/jtwheel/
 RUN chmod +x /usr/local/bin/node && \
     ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
+    git clone --depth 1 https://github.com/DaoYiSec/ContextSlim /opt/context-slim && \
+    printf '#!/bin/sh\nexec python3 /opt/context-slim/scripts/cslim.py "$@"\n' > /usr/local/bin/cslim && chmod +x /usr/local/bin/cslim && \
     git clone --depth 1 https://github.com/rtcatc/wxappUnpacker /opt/wxappUnpacker && \
     if [ "$(git -C /opt/wxappUnpacker rev-parse HEAD)" != "46207ff7c9b1a84ab5f7d02338163f00ea6ddd56" ]; then echo "FATAL: wxappUnpacker pin 不匹配（v5.2.0 供应链锁定）——人工复核后更新 PIN"; exit 1; fi; \
-    cd /opt/wxappUnpacker && npm install --registry=https://registry.npmmirror.com && \
+    cd /opt/wxappUnpacker && ok=0; for i in 1 2 3; do npm install --registry=https://registry.npmmirror.com --no-audit --no-fund && ok=1 && break || sleep 10; done; [ $ok -eq 1 ] && \
     printf '#!/bin/sh\nexec node /opt/wxappUnpacker/wuWxapkg.js "$@"\n' > /usr/local/bin/wxappUnpacker && \
     chmod +x /usr/local/bin/wxappUnpacker && \
     wxappUnpacker 2>&1 | grep -q "Unpack a wxapkg" || { echo "FATAL: wxappUnpacker 冒烟失败"; exit 1; }; \
@@ -289,7 +291,11 @@ COPY eval/README.md /app/eval/README.md
 COPY eval/roe/ /app/eval/roe/
 
 WORKDIR /app
-RUN mkdir -p /app/projects
+# v9.6.0（方案 V1.0 P0-04 §6.2 第一层非 root 运行）：专用运行用户（uid/gid 1000——
+# 与宿主 deploy.sh 预 chown 对齐）；应用目录只读、仅数据目录可写。
+RUN mkdir -p /app/projects /app/logs && \
+    groupadd -g 1000 jt && useradd -u 1000 -g jt -m -s /bin/bash jt && \
+    chown -R 1000:1000 /app/projects /app/logs
 # TOOL_PROXY：运行时 install_tool（apt/pip/git）与智能体外网下载类命令的专用代理；
 # 与 LLM 直连旁路无关（HTTP_PROXY 保持清空），对目标靶机的测试流量同样不注入代理——
 # 渗透流程逻辑与流量真实性均不受影响。
@@ -301,4 +307,7 @@ EXPOSE 8787
 # 环境变量覆盖配置：AUTH_TOKEN / ADMIN_USER / ADMIN_PASSWORD / HEXSTRIKE_URL /
 # LLM_BASE_URL / LLM_API_KEY / LLM_MODEL / LLM_MOCK / MAX_PROJECT_TOKENS / PRICE_IN / PRICE_OUT /
 # TOOL_PROXY（工具安装代理）/ RUNTIME_BASE（仅构建期）
+# v9.6.0：非 root 运行（§6.2：主服务不应以 root 运行；宿主卷 projects/logs 由
+# scripts/deploy.sh 预处理为 uid 1000 属主——容器内写权限由此保障）。
+USER 1000:1000
 ENTRYPOINT ["/app/jiutouniao", "-config", "/app/config.json"]

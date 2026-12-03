@@ -1,10 +1,15 @@
 <template>
   <div class="page">
-    <div class="grid2">
+      <div class="pagehead"><h2>设置</h2><span class="sub">模型/测绘/代理/回连通道</span></div>
+    <!-- v8.0.0：设置四项横排二级目录（样式 A·pill 胶囊）——点击切换单卡片内容 -->
+    <div class="pillrow">
+      <button v-for="t in tabs" :key="t.k" class="pill" :class="{on: tab===t.k}" @click="tab=t.k">{{ t.label }}</button>
+    </div>
+    <div v-show="tab === 'models'">
       <div class="card">
         <h4>模型配置（可配置多个，创建项目时选择）</h4>
         <div v-for="m in models" :key="m.id" class="model-row">
-          <div style="flex:1">
+          <div class="flex1">
             <b>{{ m.label || m.id }}</b> <span class="chip">{{ m.protocol }}</span>
             <div class="mono" style="font-size:11px;color:var(--muted)">{{ m.base_url }} · {{ m.model }} · Key {{ m.api_key_set ? '已配置' : '未配置' }}</div>
             <div v-if="m.testResult" class="mono" style="font-size:11px;margin-top:3px;white-space:pre-wrap" :style="{color: m.testResult.ok ? 'var(--green)' : 'var(--red)'}">{{ m.testResult.text }}</div>
@@ -27,7 +32,7 @@
           </div>
           <label class="fld">模型名（下拉选择 / 拉取 / 手填）</label>
           <div class="model-row" style="position:relative">
-            <input v-model="form.model" autocomplete="off" placeholder="deepseek-chat" style="flex:1"
+            <input v-model="form.model" autocomplete="off" placeholder="deepseek-chat" class="flex1"
                    @focus="ddFilter = ''; showModelDropdown = true"
                    @input="ddFilter = form.model; showModelDropdown = true"
                    @blur="hideModelDropdownLater()">
@@ -39,15 +44,15 @@
               <div v-for="n in filteredModelChoices" :key="n" class="model-dd-item" @mousedown.prevent="pickModel(n)">{{ n }}</div>
             </div>
           </div>
-          <div style="font-size:11px;color:var(--muted);margin-top:3px">模型清单来源：{{ modelChoicesSource }}</div>
+          <div class="hint">模型清单来源：{{ modelChoicesSource }}</div>
           <label class="fld">Base URL</label><input v-model="form.base" placeholder="https://api.deepseek.com/v1">
           <label class="fld">API Key（留空保持不变）</label><input v-model="form.key" type="password">
-          <div class="model-row" style="margin-top:10px">
+          <div class="model-row mt10">
             <button class="primary" @click="save">保存模型</button>
             <button class="small" :disabled="formTesting" @click="testForm">{{ formTesting ? '测试中…' : '先测试连接' }}</button>
           </div>
           <div v-if="formTestResult" class="mono" style="font-size:11.5px;margin-top:6px;white-space:pre-wrap" :style="{color: formTestResult.ok ? 'var(--green)' : 'var(--red)'}">{{ formTestResult.text }}</div>
-          <div style="font-size:11px;color:var(--muted);margin-top:6px">测试为中性探针真实调用（约几十 token）——可验证密钥/模型名/欠费；不覆盖业务内容风控（个别供应商对渗透语义内容有拦截）</div>
+          <div class="hint">测试为中性探针真实调用（约几十 token）——可验证密钥/模型名/欠费；不覆盖业务内容风控（个别供应商对渗透语义内容有拦截）</div>
         </details>
 
         <h4 style="margin-top:18px">成本单价（$/1M tokens，按所选模型计）</h4>
@@ -55,9 +60,11 @@
           <div><label class="fld">输入价</label><input v-model.number="price.in" type="number" step="0.01"></div>
           <div><label class="fld">输出价</label><input v-model.number="price.out" type="number" step="0.01"></div>
         </div>
-        <button class="primary" style="margin-top:10px" @click="savePrice">保存单价</button>
+        <button class="primary mt10" @click="savePrice">保存单价</button>
       </div>
+    </div>
 
+    <div v-show="tab === 'recon'">
       <div class="card">
         <h4>空间测绘 Key（加密存储，注入执行环境）</h4>
         <label class="fld">Shodan API Key</label><input v-model="recon.shodan" type="password" :placeholder="ph.recon?.shodan">
@@ -65,11 +72,12 @@
         <label class="fld">FOFA Key</label><input v-model="recon.fofa" type="password" :placeholder="ph.recon?.fofa">
         <label class="fld">Quake 360 Key</label><input v-model="recon.quake" type="password" :placeholder="ph.recon?.quake">
         <label class="fld">ZoomEye Key</label><input v-model="recon.zoomeye" type="password" :placeholder="ph.recon?.zoomeye">
-        <button class="primary" style="margin-top:10px" @click="saveRecon">保存测绘 Key</button>
+        <button class="primary mt10" @click="saveRecon">保存测绘 Key</button>
       </div>
     </div>
 
-    <div class="card" style="margin-top:14px">
+    <div v-show="tab === 'proxy'">
+    <div class="card">
       <h4>代理配置（v5.0 · 支持 http/https/socks5，含认证 user:pass@host:port）</h4>
       <p style="margin:4px 0 10px;color:var(--text2);font-size:12px;line-height:1.9">
         三类流量分级：①<b>工具下载代理</b>——注入 $TOOL_PROXY 供智能体按需使用（apt/pip/git/curl 下载类），立即热生效；②<b>目标流量出口池</b>——写入 $JT_EXIT_POOL 供 W5 出口池（exit-pool.py）按需轮换，默认关闭（对目标流量默认直连口径不变，项目内显式启用）；③<b>LLM 出口</b>——跟随部署环境变量（只读）。端点加密存储，回显仅掩码。</p>
@@ -77,7 +85,7 @@
         <div>
           <label class="fld">工具下载代理（留空保持不变）</label>
           <input v-model="proxy.toolProxy" type="password" :placeholder="proxy.toolMasked || '如 http://192.168.1.10:7897 或 socks5://user:pass@host:1080'">
-          <div style="font-size:11.5px;color:var(--muted);margin-top:4px">当前：{{ proxy.toolMasked || '未配置' }}</div>
+          <div class="hint">当前：{{ proxy.toolMasked || '未配置' }}</div>
           <button class="small" style="margin-top:6px" :disabled="!proxy.toolProxy || proxy.testing" @click="testProxy(proxy.toolProxy, 'tool')">{{ proxy.testing ? '测试中…' : '连通性测试' }}</button>
           <div v-if="proxy.testResult" class="mono" style="font-size:11.5px;margin-top:6px;white-space:pre-wrap">{{ proxy.testResult }}</div>
         </div>
@@ -88,7 +96,7 @@
           <div v-for="(x, i) in proxy.exits" :key="i" class="model-row">
             <input v-model="x.name" placeholder="名称" style="width:90px">
             <select v-model="x.kind" style="width:90px"><option>http</option><option>https</option><option>socks5</option></select>
-            <input v-model="x.endpoint" placeholder="host:port（或 scheme://user:pass@host:port）" style="flex:1">
+            <input v-model="x.endpoint" placeholder="host:port（或 scheme://user:pass@host:port）" class="flex1">
             <button class="small ghost" style="color:var(--red)" @click="proxy.exits.splice(i, 1)">删</button>
           </div>
           <button class="small" @click="proxy.exits.push({ name: '', kind: 'http', endpoint: '' })">+ 添加出口</button>
@@ -98,11 +106,14 @@
         </div>
       </div>
       <div style="font-size:11.5px;color:var(--muted);margin-top:8px">LLM 出口（只读）：{{ proxy.llmEnv || '未设置（compose LLM_PROXY）' }}</div>
-      <button class="primary" style="margin-top:10px" @click="saveProxy">保存代理配置</button>
+      <button class="primary mt10" @click="saveProxy">保存代理配置</button>
     </div>
 
+    </div>
+
+    <div v-show="tab === 'oob'">
     <!-- v7.0.0 OOB 回连通道（三模式：本机自建/公共/用户自设；盲态类 D3 确证的基础设施） -->
-    <div class="card" style="margin-top:14px">
+    <div class="card">
       <h4>OOB 回连通道（v7.0.0 · 盲态类盲 SSRF/XXE/盲注/反序列化的确证基础设施）</h4>
       <p style="margin:4px 0 10px;color:var(--text2);font-size:12px;line-height:1.9">
         <b>auto 回退链</b>：A1 自托管 interactsh（自有域+公网入站，交互不出第三方，首选）→ C 用户自设（interactsh/dnslog/webhook）→ A2 本地监听器（内网/靶场零外联）→ B 公共 interactsh（免配置兜底，只允许无害探针）。
@@ -115,7 +126,7 @@
         <option value="custom">custom（用户自设通道）</option>
         <option value="off">off（关闭——盲态类禁测）</option>
       </select>
-      <div style="font-size:11px;color:var(--muted);margin-top:4px">config.json 默认模式：{{ oob.configDefaultMode || 'auto' }}</div>
+      <div class="hint">config.json 默认模式：{{ oob.configDefaultMode || 'auto' }}</div>
       <div class="grid2" style="margin-top:8px">
         <div>
           <h4 style="margin:0 0 6px;font-size:12.5px">A 本机自建（local）</h4>
@@ -133,7 +144,7 @@
             <div><label class="fld">A2 HTTP 监听端口</label><input v-model.number="oob.localHTTPPort" type="number" placeholder="8899"></div>
             <div><label class="fld">A2 DNS 监听端口（0=不启）</label><input v-model.number="oob.localDNSPort" type="number" placeholder="0"></div>
           </div>
-          <div style="font-size:11px;color:var(--muted);margin-top:4px">A2 为目标可直连本机的场景（内网/靶场）；回连地址自动取本机出口 IP</div>
+          <div class="hint">A2 为目标可直连本机的场景（内网/靶场）；回连地址自动取本机出口 IP</div>
         </div>
         <div>
           <h4 style="margin:0 0 6px;font-size:12.5px">C 用户自设（custom）</h4>
@@ -150,20 +161,30 @@
           <h4 style="margin:10px 0 6px;font-size:12.5px">B 公共（public）</h4>
           <label class="fld">候选（逗号分隔，自动健康序）</label>
           <input v-model="oob.publicServer" placeholder="oast.pro,oast.me,oast.live,webhook.site">
-          <div style="font-size:11px;color:var(--muted);margin-top:4px">公共通道只允许无害探针载荷（引擎强制纪律）；回连行为对目标出网侧可见</div>
+          <div class="hint">公共通道只允许无害探针载荷（引擎强制纪律）；回连行为对目标出网侧可见</div>
         </div>
       </div>
-      <div class="model-row" style="margin-top:10px">
+      <div class="model-row mt10">
         <button class="primary" @click="saveOOB">保存 OOB 通道配置</button>
         <button class="small" :disabled="oob.testing" @click="testOOB">{{ oob.testing ? '测试中…（起临时通道自检，约 5-15s）' : '连通性测试' }}</button>
       </div>
       <div v-if="oob.testResult" class="mono" style="font-size:11.5px;margin-top:6px;white-space:pre-wrap" :style="{color: oob.testResult.ok ? 'var(--green)' : 'var(--red)'}">{{ oob.testResult.text }}</div>
+    </div>
     </div>
   </div>
 </template>
 
 <script setup>
 import { onMounted, reactive, ref, computed } from 'vue'
+
+// v8.0.0：设置四项横排二级目录（pill 胶囊，样式 A）
+const tab = ref('models')
+const tabs = [
+  { k: 'models', label: '模型配置' },
+  { k: 'recon', label: '空间测绘 Key' },
+  { k: 'proxy', label: '代理配置' },
+  { k: 'oob', label: 'OOB 回连通道' },
+]
 import { api } from '../api.js'
 import { session } from '../stores/session.js'
 
@@ -254,9 +275,9 @@ async function testSaved(m) {
   try {
     const j = await api('/api/settings/models/test', 'POST', { id: m.id })
     m.testResult = j.ok
-      ? { ok: true, text: `✅ ${Math.round(j.duration_ms / 100) / 10}s · ${j.total_tokens || '?'} tokens · 回复: ${j.reply || '(空)'}` }
-      : { ok: false, text: `❌ ${Math.round(j.duration_ms / 100) / 10}s · ${j.error || '未知错误'}` }
-  } catch (e) { m.testResult = { ok: false, text: '❌ ' + e.message } }
+      ? { ok: true, text: `[通过] ${Math.round(j.duration_ms / 100) / 10}s · ${j.total_tokens || '?'} tokens · 回复: ${j.reply || '(空)'}` }
+      : { ok: false, text: `[失败] ${Math.round(j.duration_ms / 100) / 10}s · ${j.error || '未知错误'}` }
+  } catch (e) { m.testResult = { ok: false, text: '[失败] ' + e.message } }
   finally { m.testing = false }
 }
 // 表单「先测试连接」：未保存字段直测（key 留空且在编辑已存模型时回退已存 key）
@@ -266,9 +287,9 @@ async function testForm() {
   try {
     const j = await api('/api/settings/models/test', 'POST', { id: form.id, protocol: form.protocol, base_url: form.base, model: form.model, api_key: form.key })
     formTestResult.value = j.ok
-      ? { ok: true, text: `✅ ${j.model} · ${Math.round(j.duration_ms / 100) / 10}s · 回复: ${j.reply || '(空)'}` }
-      : { ok: false, text: `❌ ${j.model} · ${j.error || '未知错误'}` }
-  } catch (e) { formTestResult.value = { ok: false, text: '❌ ' + e.message } }
+      ? { ok: true, text: `[通过] ${j.model} · ${Math.round(j.duration_ms / 100) / 10}s · 回复: ${j.reply || '(空)'}` }
+      : { ok: false, text: `[失败] ${j.model} · ${j.error || '未知错误'}` }
+  } catch (e) { formTestResult.value = { ok: false, text: '[失败] ' + e.message } }
   finally { formTesting.value = false }
 }
 function editModel(m) {
@@ -334,8 +355,8 @@ async function testProxy(endpoint, tag) {
   proxy.testing = true; proxy.testResult = ''
   try {
     const j = await api('/api/settings/proxy/test', 'POST', { proxy: endpoint })
-    proxy.testResult = (tag === 'tool' ? '工具代理' : '出口') + '测试: ' + (j.ok ? '✅ ' : '❌ ') + (j.output || j.error || '') + ' (' + j.duration_ms + 'ms)'
-  } catch (e) { proxy.testResult = '❌ ' + e.message }
+    proxy.testResult = (tag === 'tool' ? '工具代理' : '出口') + '测试: ' + (j.ok ? '[通过] ' : '[失败] ') + (j.output || j.error || '') + ' (' + j.duration_ms + 'ms)'
+  } catch (e) { proxy.testResult = '[失败] ' + e.message }
   finally { proxy.testing = false }
 }
 // v7.0.0 OOB 回连通道（三模式）——状态与保存/测试
@@ -374,8 +395,8 @@ async function testOOB() {
   oob.testing = true; oob.testResult = null
   try {
     const j = await api('/api/settings/oob/test', 'POST', oobPayload())
-    oob.testResult = { ok: !!j.ok, text: (j.ok ? '✅ ' : '❌ ') + 'mode=' + (j.mode || '?') + ' | kind=' + (j.kind || '?') + ' | 基域=' + (j.base_domain || '-') + ' | status=' + (j.status || '?') + ' | 自检=' + (j.self_check || '-') + (j.detail ? '\n' + j.detail : '') }
-  } catch (e) { oob.testResult = { ok: false, text: '❌ ' + e.message } }
+    oob.testResult = { ok: !!j.ok, text: (j.ok ? '[通过] ' : '[失败] ') + 'mode=' + (j.mode || '?') + ' | kind=' + (j.kind || '?') + ' | 基域=' + (j.base_domain || '-') + ' | status=' + (j.status || '?') + ' | 自检=' + (j.self_check || '-') + (j.detail ? '\n' + j.detail : '') }
+  } catch (e) { oob.testResult = { ok: false, text: '[失败] ' + e.message } }
   finally { oob.testing = false }
 }
 onMounted(async () => {
@@ -388,6 +409,10 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.pillrow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.pill{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:999px;padding:5px 14px;font-size:12.5px;cursor:pointer}
+.pill:hover{border-color:var(--accent2)}
+.pill.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .model-row{display:flex;gap:8px;align-items:center;border-bottom:1px dashed var(--border);padding:8px 0}
 .fld{display:block;color:var(--muted);font-size:12px;margin:8px 0 4px}
 input,select{width:100%}

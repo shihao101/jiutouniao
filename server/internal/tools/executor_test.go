@@ -119,14 +119,14 @@ func TestClassifyRiskL0Hardening(t *testing.T) {
 		"identify /etc/hostname":                         L1Write,    // 词边界：id 不命中 identify
 		"env":                                            L1Write,    // env 已移出白名单
 		"printenv":                                       L1Write,
-		// —— 敏感面降级（L0 形态命中敏感模式 → L1 走审批留痕）——
-		"cat /app/config.json":              L1Write,
-		"head /app/config.json":             L1Write,
-		"echo $LLM_API_KEY":                 L1Write,
-		"cat /proc/self/environ":            L1Write,
-		"ls -la /root/.ssh":                 L1Write,
-		"grep -r secret.key /etc":           L1Write,
-		"cat /etc/hostname | grep fofa_key": L1Write,
+		// —— 敏感面降级（L0 形态命中敏感模式 → L2；v8.2.0 R2：降级目标 L1→L2 fail-closed）——
+		"cat /app/config.json":              L2High,
+		"head /app/config.json":             L2High,
+		"echo $LLM_API_KEY":                 L2High,
+		"cat /proc/self/environ":            L2High,
+		"ls -la /root/.ssh":                 L2High,
+		"grep -r secret.key /etc":           L2High,
+		"cat /etc/hostname | grep fofa_key": L2High,
 	}
 	for cmd, want := range cases {
 		if got := e.ClassifyRisk(cmd); got != want {
@@ -147,11 +147,12 @@ func TestClassifyRiskL0Usability(t *testing.T) {
 		"curl -s http://127.0.0.1/wordlist.txt -o wordlist.txt": L0ReadOnly,
 		"curl -s http://127.0.0.1/x --output poc.py":            L0ReadOnly, // v3.3.0：--output 与 -o 同走路径判定
 		"sort -o sorted.txt targets.txt":                        L0ReadOnly,
-		"cat /etc/hostname | tee out.txt":                       L0ReadOnly,
-		"cat /etc/hostname | tee -a log.txt":                    L0ReadOnly,
-		"curl -s http://127.0.0.1/f -o /etc/cron.d/evil":        L1Write,
-		"cat /etc/hostname | tee /etc/cron.d/evil":              L2High,  // v5.2.0：系统路径写入属利用形态
-		"curl -s http://127.0.0.1/f -o ../../escape.txt":        L1Write, // 逃逸路径
+		// v8.2.0 R3：tee 移出 L0 白名单（本质是写命令）——相对路径写盘统一 L1 走审批
+		"cat /etc/hostname | tee out.txt":                L1Write,
+		"cat /etc/hostname | tee -a log.txt":             L1Write,
+		"curl -s http://127.0.0.1/f -o /etc/cron.d/evil": L1Write,
+		"cat /etc/hostname | tee /etc/cron.d/evil":       L2High,  // v5.2.0：系统路径写入属利用形态
+		"curl -s http://127.0.0.1/f -o ../../escape.txt": L1Write, // 逃逸路径
 		// 新白名单：纯读文本/编码工具（管道高频，manual 策略下不再挨票）
 		"cat resp.json | jq -r .data":                       L0ReadOnly,
 		"curl -s http://127.0.0.1/x | base64 -d | head -20": L0ReadOnly,

@@ -1,0 +1,222 @@
+{
+  "version": "1.1.0",
+  "description": "类清单单一事实源（v8.5.0 G1/P1-7：classes 白名单校验、结构化类判定、深度门槛矩阵同源消费）。Tier：T0=每目标最低覆盖门槛类，EXT=扩展类。别名匹配口径=vuln_class 归一化后包含别名（按清单顺序首个命中）。与 server/internal/engine/class_taxonomy.go 内置默认表同源。",
+  "classes": [
+    {
+      "name": "敏感文件/备份泄露",
+      "tier": "T0",
+      "aliases": [
+        "信息泄露",
+        ".env",
+        "debug.log",
+        ".git",
+        "备份",
+        "敏感文件",
+        "敏感信息",
+        "源码泄露"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "注入探针",
+      "tier": "T0",
+      "aliases": [
+        "注入"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "反射XSS探针",
+      "tier": "T0",
+      "aliases": [
+        "xss",
+        "跨站脚本"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "未授权/CMS管理面",
+      "tier": "T0",
+      "aliases": [
+        "未授权访问",
+        "门控",
+        "管理面",
+        "actuator",
+        "wp-json",
+        "jsonapi",
+        "graphql",
+        "xmlrpc",
+        "插件版本",
+        "自述面"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "CORS",
+      "tier": "T0",
+      "aliases": [
+        "cors",
+        "跨源",
+        "跨域"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "CSRF",
+      "tier": "T0",
+      "aliases": [
+        "csrf"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "点击劫持",
+      "tier": "T0",
+      "aliases": [
+        "点击劫持",
+        "clickjacking",
+        "xfo",
+        "frame-ancestors",
+        "framing"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "开放重定向",
+      "tier": "T0",
+      "aliases": [
+        "开放重定向",
+        "open redirect",
+        "open-redirect",
+        "openredirect",
+        "url跳转",
+        "url 跳转"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "SSRF",
+      "tier": "EXT",
+      "aliases": [
+        "ssrf",
+        "服务器端请求伪造"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "XXE",
+      "tier": "EXT",
+      "aliases": [
+        "xxe",
+        "xml外部实体"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "反序列化",
+      "tier": "EXT",
+      "aliases": [
+        "反序列化",
+        "deserial"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "文件上传",
+      "tier": "EXT",
+      "aliases": [
+        "文件上传",
+        "upload"
+      ],
+      "min_depth": 1,
+      "min_depth_enforced": false
+    },
+    {
+      "name": "越权/IDOR",
+      "tier": "EXT",
+      "aliases": [
+        "越权",
+        "idor",
+        "bola",
+        "访问控制"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "认证/会话",
+      "tier": "EXT",
+      "aliases": [
+        "认证",
+        "会话",
+        "session",
+        "登录",
+        "口令",
+        "密码",
+        "凭据"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": true
+    },
+    {
+      "name": "业务逻辑",
+      "tier": "EXT",
+      "aliases": [
+        "业务逻辑",
+        "逻辑滥用",
+        "竞态",
+        "重放"
+      ],
+      "min_depth": 2,
+      "min_depth_enforced": false
+    },
+    {
+      "name": "组件/CVE",
+      "tier": "EXT",
+      "aliases": [
+        "cve",
+        "已知漏洞",
+        "组件版本"
+      ],
+      "min_depth": 1,
+      "min_depth_enforced": false
+    },
+    {
+      "name": "配置加固",
+      "tier": "EXT",
+      "aliases": [
+        "配置",
+        "加固",
+        "安全头",
+        "headers",
+        "tls",
+        "传输"
+      ],
+      "min_depth": 1,
+      "min_depth_enforced": false
+    },
+    {
+      "name": "提示注入/AI",
+      "tier": "EXT",
+      "aliases": [
+        "llm",
+        "提示注入",
+        "agent",
+        "ai"
+      ],
+      "min_depth": 1,
+      "min_depth_enforced": false
+    }
+  ]
+}

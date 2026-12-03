@@ -1,6 +1,6 @@
 {
- "version": "5.3.0",
- "description": "覆盖矩阵状态单一事实源（方案 §8.3/§11）：引擎 dispatch 白名单与映射规则、UI 标签来源",
+ "version": "6.1.0",
+ "description": "覆盖矩阵状态单一事实源（方案 §8.3/§11 + 优化方案_多目标全覆盖与反幻觉能力总案 §一 G1 + 优化方案_无凭证广度深度保障总案 §一 G1 v6.0 增格子契约）：引擎 dispatch 白名单与映射规则、category/targets/classes 归因口径、格子核算与 UI 标签来源",
  "status_enum": [
   "vulnerable",
   "no_issue_found",
@@ -14,7 +14,16 @@
   "undetermined_timeout",
   "blocked_ratelimit",
   "blocked_waf",
-  "not_tested"
+  "channel_blocked",
+  "not_tested",
+  "insufficient_exploration"
+ ],
+ "category_enum": [
+  "asset",
+  "foothold",
+  "persist",
+  "vuln",
+  "T"
  ],
  "legacy_mapping": {
   "premise_failed": {
@@ -33,7 +42,41 @@
  },
  "rules": [
   "ruled_out/no_issue_found 必须 observed_result=negative_valid（E3）",
+  "observed_result=channel_blocked 只能搭配 needs_follow_up/skipped/waf_blocked——通道断=未测，首次登记自动建换通道升级卡（v7.9.0 S4）",
   "precondition 理由码写 notes（reason=xxx），不塞 status",
+  "category 由引擎按 CategoryForVulnClass 白名单映射写入，禁止模型归类（v7.9.0 G1：资产测绘→asset / 后渗透→foothold / 条目归宿→T / 持久化→persist / 其余→vuln）",
+  "多目标条目 targets 数组显式归属；缺省按 endpoint 提取单目标兜底（v7.9.0 G1——分目标统计事实源）",
+  "classes 结构化类声明：T0 映射漏洞类必填、全量白名单校验（v8.5.0 G1/P0-4，白名单=policies/class-taxonomy.json，禁止 notes 关键词反推）；显式 classes 为类判定第一优先（P1-8），旧数据回退关键字为 deprecated 兼容路径",
   "UI（labels.js）只展示规范六态"
- ]
+ ],
+ "cells_contract": {
+  "description": "格子核算（v8.5.0 G1/P1-5/6：核算单位从目标×类下沉到目标×端点×参数×类，消灭门粒度与真实面两个数量级差）",
+  "cell_definition": "目标 × 端点 × 参数 × 类 的唯一组合；类来源三级：显式 classes → taxonomy 桥接（T0/EXT 首个别名命中）→ vuln_class 原样兜底",
+  "cell_state_enum": [
+   "closed",
+   "blocked",
+   "open",
+   "out_of_scope"
+  ],
+  "state_mapping": {
+   "closed": "vulnerable / no_issue_found / ruled_out",
+   "blocked": "waf_blocked / needs_follow_up / insufficient_exploration",
+   "out_of_scope": "skipped + invalid_target（未注册/无效目标/shadow_pending）",
+   "open": "其余 skipped / not_tested"
+  },
+  "merge_rule": "同格多源取最强：closed > out_of_scope > blocked > open",
+  "closure_rate": "closed / (total - out_of_scope)——免测格不进分母",
+  "stats_function": "computeCoverageCells（Go）——报告/自检唯一合法数字源（G3 数字禁手写延续）；min_target_closure 为多目标公平性指标（R1 公平份额的读数）"
+ },
+ "stats_contract": {
+  "description": "一切报告/自检统计只承认引擎统计函数（coverageStats）与 tools-extra/gen-selfcheck.py 离线核验输出——数字禁手写（v7.6.0 A3 / v7.7.0 P3 / v7.9.0 G3 单一延续）",
+  "entry_definition": "coverage.json 数组元素",
+  "unit_definition": "目标×漏洞类×参数面的最小测试结论；多目标条目按 targets[] 归因展开，矩阵条目按主机展开",
+  "blocker_codes": {
+   "channel_blocked": "observed_result=channel_blocked——通道路由表下一通道复测（skills/channel-first.md）",
+   "roe_blocked": "notes reason=roe_blocked——ROE 禁止，进客户扩权工单",
+   "invalid_target": "skipped + reason=invalid_target（旧数据兼容：未注册/无效目标/No match）——目标无效豁免覆盖门",
+   "insufficient_exploration": "observed_result=insufficient_exploration——探索不足（surface 对应维度未枚举且无结论无明确 blocker）：进探索池任务，区别于能力不足（v8.6.0 G2/P1-8）"
+  }
+ }
 }

@@ -7,7 +7,14 @@ cd "$R"
 FORCE="${1:-}"
 
 TOKEN=$(python3 -c "import json;print(json.load(open('config.json')).get('auth_token',''))" 2>/dev/null || echo "")
-if [ -z "$TOKEN" ]; then echo "⚠ config.json 无 auth_token，跳过运行检查"; else
+if [ -z "$TOKEN" ]; then
+  # v9.6.6（v9.5.2 部署实报修复）：无 auth_token 时运行检查被静默跳过——部署悄悄打断
+  # 运行中任务（JT-XXXXXXXX 实报）。防呆：醒目警告 + 5 秒反悔窗口（Ctrl-C 中止），
+  # 确认无运行任务或接受打断风险后自动继续。
+  echo "⚠ config.json 无 auth_token——无法自动检查运行中项目，部署将打断正在执行的渗透任务！"
+  echo "  （运行任务可从引擎日志或 projects/ 目录确认；确无任务或接受打断请等待继续）"
+  for i in 5 4 3 2 1; do echo "  ${i}s 后继续（Ctrl-C 中止）…"; sleep 1; done
+else
   RUNNING=$(curl -s -m 5 -H "Authorization: Bearer $TOKEN" http://localhost:8787/api/projects | \
     python3 -c "import json,sys;ps=json.load(sys.stdin);print(','.join(p['id']+' '+p['name'] for p in ps if p['status']=='running'))" 2>/dev/null || true)
   if [ -n "$RUNNING" ] && [ "$FORCE" != "--force" ]; then
@@ -18,6 +25,13 @@ if [ -z "$TOKEN" ]; then echo "⚠ config.json 无 auth_token，跳过运行检�
   fi
   [ -n "$RUNNING" ] && echo "⚠ --force：有运行中项目将被打断（断点续跑兜底）"
 fi
+
+# v9.6.0（方案 V1.0 §6.2 非 root 运行）：宿主数据卷预处理为 uid 1000 属主
+#（容器内运行用户 uid=1000；projects/logs 必须可写，config/heads/skills/prompts 只读挂载不受影响）
+for d in projects logs; do
+  [ -d "$R/$d" ] || mkdir -p "$R/$d"
+  chown -R 1000:1000 "$R/$d" 2>/dev/null || echo "⚠ $d 属主调整失败（继续，容器内可能写受限）"
+done
 
 echo "① 构建镜像…"; docker compose build jiutouniao
 echo "② 替换容器…"; docker compose up -d jiutouniao

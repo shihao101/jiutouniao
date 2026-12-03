@@ -54,7 +54,7 @@ grep -r "session_key\|sessionKey" evidence/ unpacked/ --include="*.js" --include
 ## 四、Execution Profile 标注
 
 - production_safe（默认）：全部操作限自有测试小程序与 Canary 测试身份；**不访问真实用户账号**；平台侧接口只观测不压测；换会话压测限频（≤ROE 额度）。
-- isolated_lab：可在靶场完成完整换取链正负对照（自建后端日志取证）。
+- redteam：可在靶场完成完整换取链正负对照（自建后端日志取证）。
 
 ## 五、产出对接
 

@@ -15,7 +15,7 @@ import (
 // v601Project 建测试项目（工作区由 v48Orchestrator 装配对齐）。
 func v601Project(t *testing.T, o *Orchestrator, id string) *store.Project {
 	t.Helper()
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: id, Target: "t1.example\nt2.example"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: id, Target: "t1.example\nt2.example"}
 	if err := o.store.SaveProject(p); err != nil {
 		t.Fatal(err)
 	}

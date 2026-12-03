@@ -24,7 +24,7 @@ func TestV710CardStateMachine(t *testing.T) {
 	}
 	// 覆盖投递（非结论态）→ dispatched；同卡不因 VT 重复登记回退
 	o.dispatch(context.Background(), p, "s4", llm.ToolCall{Name: "update_coverage",
-		Arguments: `{"endpoint":"/login@app.test","vuln_class":"SQL注入","status":"waf_blocked","notes":"403 统一拦截页，C-13"}`})
+		Arguments: `{"endpoint":"/login@app.test","vuln_class":"SQL注入","status":"waf_blocked","notes":"403 统一拦截页，C-13","classes":["注入探针"]}`})
 	cs = st.CardStats(p.ID)
 	if cs["dispatched"] != 1 || cs["blocked"] != 1 {
 		t.Fatalf("投递应推进 dispatched 并计 blocked: %v", cs)
@@ -37,7 +37,7 @@ func TestV710CardStateMachine(t *testing.T) {
 	}
 	// 结论态 → dispositioned
 	o.dispatch(context.Background(), p, "s4", llm.ToolCall{Name: "update_coverage",
-		Arguments: `{"endpoint":"/login@app.test","vuln_class":"SQL注入","status":"vulnerable","notes":"布尔差分确认 EV- 已落 evidence/，C-13"}`})
+		Arguments: `{"endpoint":"/login@app.test","vuln_class":"SQL注入","status":"vulnerable","notes":"布尔差分确认 EV- 已落 evidence/，C-13","classes":["注入探针"]}`})
 	cs = st.CardStats(p.ID)
 	if cs["dispositioned"] != 1 {
 		t.Fatalf("结论态应推进 dispositioned: %v", cs)

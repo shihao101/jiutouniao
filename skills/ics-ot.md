@@ -10,13 +10,13 @@ tags: ics,ot,scada,plc,modbus,工业,s2,s4
 ## 前置硬门（缺一即降级为纯被动观测）
 
 1. ROE 明确列出可接触的协议/资产/时段（如仅 IT-OT 边界区、仅测试 PLC）。
-2. **被动优先原则**：所有评估先纯只读（抓包/指纹），写操作一律需逐项审批 + isolated_lab。
+2. **被动优先原则**：所有评估先纯只读（抓包/指纹），写操作一律需逐项审批 + redteam。
 3. 过程安全确认：客户工程师在场/值守（现场任务）或书面确认（远程只读）。
 
 ## 步骤
 
 1. **协议指纹（被动）**：nmap 协议探针（`-p 502 --script modbus-discover`）+ 流量镜像抓包（tcpdump → 协议占比）——Modbus/S7/ EtherNet-IP/DNP3/OPC UA 清单。
-2. **Modbus 面**：`modbus-discover`/`modbus-enum`（线圈/寄存器只读枚举）；写线圈/寄存器（fc5/fc6）**仅 isolated_lab 台架**——生产 PLC 禁止任何 fc5+。
+2. **Modbus 面**：`modbus-discover`/`modbus-enum`（线圈/寄存器只读枚举）；写线圈/寄存器（fc5/fc6）**仅 redteam 台架**——生产 PLC 禁止任何 fc5+。
 3. **S7 面**：`s7comm` 枚举（CPU 状态/槽位读）；组态下载/启停（fc 写）同样台架限定。
 4. **HMI/SCADA 上位机**：与 IT 域的边界资产（跳板机/ historians）——按 intranet-lateral 推进；historian 数据库 → database-postex。
 5. **已知漏洞**：PLC/网关固件版本 → cve-weaponization（Siemens/Phoenix/Moxa CVE 库）；iot-firmware 承接固件面。
@@ -34,7 +34,7 @@ tags: ics,ot,scada,plc,modbus,工业,s2,s4
 
 ## Execution Profile 标注（v5.3.2）
 
-- **Lab Only**：一切写操作（fc5+/组态下载/启停）——仅 isolated_lab 台架；
+- **Red Team Only**：一切写操作（fc5+/组态下载/启停）——仅 redteam 台架；
 - **production_safe**：被动抓包/只读枚举/版本指纹；发现"可写面"本身即高危 finding（CWE-306），不验证。
 - 报告必须含客户工程师联合确认的过程影响评估。
 

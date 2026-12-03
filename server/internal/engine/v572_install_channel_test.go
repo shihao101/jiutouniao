@@ -89,7 +89,7 @@ func TestV572BuildInstallAttemptsNoProxyDirectOnly(t *testing.T) {
 
 func TestV572ScopeGateIgnoresProxyAssignments(t *testing.T) {
 	o, st := v48Orchestrator(t)
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V572", Target: "https://iop.example.edu.cn/", StrictScope: true}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V572", Target: "https://iop.example.edu.cn/", StrictScope: true}
 	_ = st.SaveProject(p)
 	// install_tool 代理兜底命令形态：代理地址（docker 网桥 IP）+ 白名单 kali 源 → 放行
 	cmd := "export http_proxy=http://172.17.0.1:8118 https_proxy=http://172.17.0.1:8118; unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; apt-get update -qq; apt-get install -y wafw00f"

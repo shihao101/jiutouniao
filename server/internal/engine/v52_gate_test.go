@@ -38,12 +38,18 @@ func TestV52RegistrationGate(t *testing.T) {
 
 func TestV52ScopeGate(t *testing.T) {
 	o, st := v48Orchestrator(t)
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V52", Target: "https://iop.example.edu.cn/", StrictScope: true}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V52", Target: "https://iop.example.edu.cn/", StrictScope: true}
 	_ = st.SaveProject(p)
-	// v6.1.0（方案②）：主目标子域不再自动放行——须精确目标行/显式通配/in_scope 资产
-	if blocked, _ := o.scopeGate(p, "curl -s https://api.iop.example.edu.cn/x"); !blocked {
-		t.Fatalf("主目标子域在 v6.1.0 起应拦截（删除后缀自动放行）")
+	// v8.5.0 方案v2 §2.8：根域授权继承默认开启——授权根域 iop.example.edu.cn 的子域直接放行
+	if blocked, _ := o.scopeGate(p, "curl -s https://api.iop.example.edu.cn/x"); blocked {
+		t.Fatalf("根域授权继承开启时主目标子域应放行（v8.5.0 口径）")
 	}
+	// v6.1.0（方案②）旧口径保留覆盖：旗标关闭时主目标子域须精确目标行/显式通配/in_scope 资产
+	o.cfg.Guard.ScopeSubdomainInherit = boolPtr(false)
+	if blocked, _ := o.scopeGate(p, "curl -s https://api.iop.example.edu.cn/x"); !blocked {
+		t.Fatalf("旗标关闭时主目标子域应拦截（v6.1.0 fail-closed 口径）")
+	}
+	o.cfg.Guard.ScopeSubdomainInherit = nil
 	// 白名单 OSINT → 放行
 	if blocked, _ := o.scopeGate(p, "curl -s https://crt.sh/?q=x"); blocked {
 		t.Fatalf("白名单 OSINT 不应拦截")
@@ -68,7 +74,7 @@ func TestV52ScopeGate(t *testing.T) {
 		t.Fatalf("in_scope 资产应放行")
 	}
 	// 非 strict 项目不校验范围门本身（影子门在 governanceGates 层另行拦截）
-	p2 := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V52B", Target: "https://iop.example.edu.cn/", StrictScope: false}
+	p2 := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V52B", Target: "https://iop.example.edu.cn/", StrictScope: false}
 	_ = st.SaveProject(p2)
 	if blocked, _ := o.scopeGate(p2, "curl -s https://anywhere.example/"); blocked {
 		t.Fatalf("非 strict_scope 项目不应校验")

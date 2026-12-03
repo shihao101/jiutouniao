@@ -49,5 +49,5 @@ curl -sS -m 20 -b evidence/channel-snapshot-<ts>/cookie.jar \
 ## v4.8 W5 出口池/农场衔接增补（会话状态分片）
 
 - **出口分片**：多出口目标（W5 出口池 exit-pool.py）下，快照产物目录按出口分片（`evidence/exit-<name>/`，--next 输出 session_shard 路径）——**WAF 会话状态跨出口不混用**（IP 变化触发挑战重发=旧快照态失效），出口失效 `--degrade` 标记。
-- **农场分片**：browser-farm 指纹池（profile-<i>）下快照写对应 `evidence/farm-profile-<i>/`——同 profile 同挑战态，跨 profile 不复用（指纹自矛盾会触发重挑战）。
+- **指纹分片**：browser-farm.py（v4.8 指纹池化 CLI，tools-extra）按 profile-<i> 输出组合，快照写对应 `evidence/farm-profile-<i>/`——同 profile 同挑战态，跨 profile 不复用（指纹自矛盾会触发重挑战）。
 - 快照失效排查顺序：先确认快照与出口/profile 分片是否同源 → 再判断挑战态时效 → 最后重建会话。

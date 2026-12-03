@@ -18,9 +18,9 @@ func newSkippedProject(t *testing.T, o *Orchestrator, id string) *store.Project 
 	_ = o.store.SaveProject(p)
 	p.StageStates = map[string]*store.StageState{
 		"s5": {Status: "done",
-			Summary:  "[测试范围] a.example.com → [关键结果] V5-1 默认凭据确证",
-			V3Ready:  []string{"sqlmap 四件套批量提取 a.example.com"},
-			V3L2:     []string{"AP-77 已批 sqlmap --dump 未投递"}},
+			Summary: "[测试范围] a.example.com → [关键结果] V5-1 默认凭据确证",
+			V3Ready: []string{"sqlmap 四件套批量提取 a.example.com"},
+			V3L2:    []string{"AP-77 已批 sqlmap --dump 未投递"}},
 		"s6": {Status: "skipped", Summary: "后渗透未勾选（创建时用户决策）：提权/横向/权限维持/云逃逸/存量排查整段跳过；如需执行可在阶段流水线手动重跑 s6"},
 	}
 	_ = o.store.SaveProject(p)
@@ -40,12 +40,12 @@ func TestV682S5ToS7SkippedPathContext(t *testing.T) {
 
 	ctx := o.buildContextPack(p, "s7")
 	for _, want := range []string{
-		"S6 后渗透未执行",              // v6.8.1 范围标注块（s6-skipped 专属）
+		"S6 后渗透未执行",             // v6.8.1 范围标注块（s6-skipped 专属）
 		"S5 上传落点",               // S7-③ 兜底指针（s6-skipped 唯一结构化入口）
-		"就绪移交清点（v6.8.0 S7-⑤",   // 全阶段 V3 清点块
+		"就绪移交清点（v6.8.0 S7-⑤",    // 全阶段 V3 清点块
 		"[s5 就绪未执行] sqlmap 四件套", // S5 V3Ready 在场
 		"[s5 已批未用] AP-77",       // S5 V3L2 在场
-		"adm***23",                // verified 战利品通用块
+		"adm***23",              // verified 战利品通用块
 	} {
 		if !strings.Contains(ctx, want) {
 			t.Errorf("S6-skipped 路径 S7 上下文缺少 %q", want)

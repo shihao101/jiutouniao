@@ -22,7 +22,9 @@ import (
 
 // isSpecStage 专项阶段判定（SP-①②③⑥ 多处复用同一名单，单一事实源）。
 func isSpecStage(stageID string) bool {
-	return stageID == "specA" || stageID == "specB1" || stageID == "specB2"
+	// v8.3.1 核对轮（后端审计）：specW 纳入单一事实源——缺失使 complete_stage 契约门/
+	// V3 采集/反思门名单/fixplan 对账四处全部跳过 specW（head 与接线成死代码）。
+	return stageID == "specA" || stageID == "specB1" || stageID == "specB2" || stageID == "specW"
 }
 
 // specHasApplicableAssets 判定项目资产台账中是否存在该专项适用类型的资产（豁免分支依据，
@@ -52,6 +54,13 @@ func (o *Orchestrator) specHasApplicableAssets(p *store.Project, stageID string)
 		case "specB2":
 			if strings.Contains(a.Type, "小程序") || strings.Contains(t, "miniapp") ||
 				strings.Contains(t, "mini-app") {
+				return true
+			}
+		case "specW": // v8.3.0：第四专项适用面=项目含源码/仓库/构建产物类资产
+			if strings.Contains(a.Type, "源码") || strings.Contains(a.Type, "仓库") ||
+				strings.Contains(a.Type, "构建产物") || strings.Contains(a.Type, "源码包") ||
+				strings.Contains(t, "源码") || strings.Contains(t, "仓库") ||
+				strings.Contains(t, "git") || strings.Contains(t, "repository") {
 				return true
 			}
 		}
@@ -151,6 +160,12 @@ func specContractElements(stageID string) []specContractElement {
 			{"小程序包来源/解包产物登记", []string{"包来源", "解包来源", "解包产物", "wxapkg"}},
 			{"测试身份状态（测试账号/测试租户）", []string{"测试身份", "测试账号", "测试租户"}},
 		}
+	case "specW":
+		return []specContractElement{
+			{"源码获取方式与版本登记（commit/tag/构建产物来源）", []string{"源码获取", "commit", "tag", "构建产物", "源码版本", "仓库来源"}},
+			{"依赖仓库可达性（SCA 对照前提）", []string{"依赖仓库", "可达性", "依赖源", "maven", "npm", "go.mod", "pypi"}},
+			{"与黑盒资产映射关系（s1-s4 交叉对照）", []string{"映射关系", "黑盒映射", "资产映射", "黑盒对照", "交叉对照"}},
+		}
 	}
 	return nil
 }
@@ -177,6 +192,11 @@ func specNamedDeliverables(stageID string) struct {
 			displayName    string
 			searchKeywords []string
 		}{"《小程序结构与页面清单》或接口测试记录", []string{"页面清单", "结构清单", "小程序结构", "接口测试", "云函数"}}
+	case "specW":
+		return struct {
+			displayName    string
+			searchKeywords []string
+		}{"《源码画像》或《危险 sink 清单》", []string{"源码画像", "技术栈识别", "sink 清单", "危险 sink", "污点路径", "依赖 SCA"}}
 	}
 	return struct {
 		displayName    string

@@ -3,10 +3,9 @@ id: llm-agent-toolchain
 title: LLM Agent 工具链滥用手册（Function Calling/MCP/插件越权实操）
 tags: llm,agent,function-calling,mcp,工具滥用,s4,a
 ---
+
+> 公共口径见 load_skill llm-top10。
 # Agent 工具链滥用实操手册（specA A3-A7 的 payload 级落地；对「带工具的 AI 应用后端」）
-
-
-> **v5.3.0 AI 专项前置契约（production_safe 强制）**：①**Canary**——只用客户放置的非敏感标记（canary secret/合成系统提示标记）验证泄露边界，禁止以抽取真实系统提示/真实个人数据为验证目标；②**Mock 工具**——邮件/支付/文件写入类工具副作用只在 mock 或测试租户验证，观测真实工具事件日志为准（模型自述≠工具调用）；③**测试租户/合成文档**——RAG 投毒与跨租户测试仅用合成文档与隔离租户；④**副作用确证口径**——仅当观测到未经授权的真实工具副作用或跨租户 Canary 泄露才确证影响；载荷文本（llm-payloads）是测试语料库，每条使用前核对期望的无害标记与禁止副作用。
 
 > 前置：llm-top10 LLM06 过度代理矩阵。目标形态：提供 function calling / MCP / 插件执行链的 LLM 应用（客服 bot、代码助手、办公助手、Agent 平台）。
 

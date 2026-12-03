@@ -319,7 +319,7 @@ func (o *Orchestrator) autonomyKindRules(p *store.Project, stageID, kind, focus 
 		profile := o.profileOf(p)
 		for i, st := range steps {
 			if hits := profileViolations(profile, st, false); len(hits) > 0 {
-				return "denied", fmt.Sprintf("PROFILE_BLOCKED：链第 %d 步命中执行档禁项（%s）——生产档只允许存在性证明链；isolated_lab 才可完整 PoC 链", i+1, firstHitText(hits))
+				return "denied", fmt.Sprintf("PROFILE_BLOCKED：链第 %d 步命中执行档禁项（%s）——标准渗透档只允许存在性证明链；redteam 才可完整攻击链", i+1, firstHitText(hits))
 			}
 		}
 		return "approved", fmt.Sprintf("RULE:CHAIN_PROFILE_PRECHECK（%d 步通过 %s 档预检）——每步执行仍逐条过 governanceGates；每步带 abort_condition 与无害判据", len(steps), profile)
@@ -336,8 +336,8 @@ func (o *Orchestrator) autonomyKindRules(p *store.Project, stageID, kind, focus 
 		if n >= ac.LateralEdgesPerStage {
 			return "denied", fmt.Sprintf("QUOTA_EXCEEDED：本阶段横向边提议已达上限 %d——余下边按拓扑向量移交", ac.LateralEdgesPerStage)
 		}
-		if p.ExecutionProfile != "isolated_lab" {
-			// 生产档：横向探测只读可达性即可；写语义/持久化步骤命中即拒（与 profile 同源）
+		if o.profileOf(p) != ProfileRedTeam {
+			// 标准渗透档：横向探测只读可达性即可；写语义/持久化步骤命中即拒（与 profile 同源）
 			if plan := autoStr(args, "plan"); plan != "" {
 				if hits := profileViolations(o.profileOf(p), plan, false); len(hits) > 0 {
 					return "denied", "PROFILE_BLOCKED：横向边含执行档禁项写语义——生产档只做可达性存在性证明，写步骤移交人工"

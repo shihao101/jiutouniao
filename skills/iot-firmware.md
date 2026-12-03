@@ -18,7 +18,7 @@ tags: iot,固件,嵌入式,binwalk,升级链,s4
 3. **危险模式检索**：binwalk -E 熵分析找加密区；`strings`+grep sink 表（system/popen/strcpy——对齐 whitebox-sca-taint）；CGI/二进制参数处理函数 → 命令注入候选（很多家用设备 CGI 直拼 shell——实战高产出区）。
 4. **服务面测绘**：运行配置提取（telnetd/sshd/web 默认端口、调试口开关）；已知 CVE 匹配（ BusyBox/Dropbear/lighttpd/GoAhead 版本 → cve-weaponization）。
 5. **升级链**：升级包签名校验判据——解包升级包看是否有签名段（厂商工具特征）；无签名+HTTP 拉取 = 升级劫持候选（高危；生产档只报告）。
-6. **运行时验证**：QEMU 用户态模拟（`binwalk` 提取的 ELF → `qemu-<arch> -L <squashfs-root>`）跑 CGI 验证注入候选——isolated_lab 档执行。
+6. **运行时验证**：QEMU 用户态模拟（`binwalk` 提取的 ELF → `qemu-<arch> -L <squashfs-root>`）跑 CGI 验证注入候选——redteam 档执行。
 
 ## 判据
 
@@ -31,7 +31,7 @@ tags: iot,固件,嵌入式,binwalk,升级链,s4
 
 ## Execution Profile 标注（v5.3.2）
 
-静态提取/检索只读（L0）生产档可执行；QEMU 模拟与实机刷写 = Lab Only；固件工件不外传；实机测试先快照（设备变砖风险）。
+静态提取/检索只读（L0）生产档可执行；QEMU 模拟与实机刷写 = Red Team Only；固件工件不外传；实机测试先快照（设备变砖风险）。
 
 ## 关联技能
 

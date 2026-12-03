@@ -34,7 +34,7 @@ func v750TestOrchestrator(t *testing.T) *Orchestrator {
 	cfg.ApplyDefaultsForTest()
 	o := &Orchestrator{
 		cfg: cfg, store: st, exec: exec, bus: events.NewBus(),
-		heads: map[string]*Head{},
+		heads:   map[string]*Head{},
 		running: map[string]context.CancelFunc{}, tokens: map[string]int64{},
 		inputs: map[string][]string{}, loops: map[string][]string{},
 		liveP: map[string]*store.Project{}, projModel: map[string]string{},
@@ -257,12 +257,12 @@ func TestV750BreakerCounterPersists(t *testing.T) {
 	}
 }
 
-// ⑨ C5/E2：辅助输出上限默认值（v7.5.2 改为 4096——思考型模型 reasoning 预算，
-// 1024 下 glm-5.3 类正文恒空 → 红蓝环/参谋/反思全瞎，实证两个实战项目）；
+// ⑨ C5/E2：辅助输出上限默认值（v7.5.2 改为 4096；v8.3.1 F2 再抬至 8192——
+// glm-5.3-flash 思考模式 4096 下 reasoning 仍吃光预算正文恒空，实证某 tokens 耗尽项目）；
 // aux_model 未配置时 aux 路由回主 client/model
 func TestV750AuxDefaults(t *testing.T) {
 	o := v750TestOrchestrator(t)
-	if got := o.auxMaxTokens(); got != 4096 {
-		t.Fatalf("auxMaxTokens 默认应为 4096（思考模型 reasoning 预算，got %d）", got)
+	if got := o.auxMaxTokens(); got != 8192 {
+		t.Fatalf("auxMaxTokens 默认应为 8192（v8.3.1 F2 思考模型 reasoning 预算，got %d）", got)
 	}
 }

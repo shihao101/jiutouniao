@@ -1,0 +1,4 @@
+[
+  {"id": "idn-C1", "name": "viewer", "kind": "low_privilege", "state": "active", "role": "viewer", "credential_ref": "cred-CV"},
+  {"id": "idn-C2", "name": "operator", "kind": "authenticated", "state": "active", "role": "user", "credential_ref": "cred-CO"}
+]

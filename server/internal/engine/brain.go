@@ -50,7 +50,6 @@ func gapEvidenceRefs(text string) []string {
 
 // evidencePathRe evidence/ 路径提取（参谋缺口行附带用）。
 
-
 // parseBrainSuggestions 宽容解析：提取文本中首个平衡 JSON 数组；无数组或解析失败返回空。
 // 超过 3 条截断（有限裁决契约）；type 不在白名单的条目丢弃（否决清单硬编码的第一道）。
 func parseBrainSuggestions(content string) []brainSuggestion {
@@ -384,7 +383,7 @@ func (o *Orchestrator) planDeltaOnScope(p *store.Project, stageID, assetValue, e
 		}
 		p.StageStates["s4"] = &store.StageState{Status: "pending", PlanVersion: 1}
 	}
-	_ = o.store.SaveProject(p)
+	_ = o.saveLiveP(p)
 	_, _ = o.store.AddTimeline(&store.TimelineEvent{ProjectID: p.ID, Stage: stageID,
 		Event:  "v7.2.0 planDelta",
 		Detail: fmt.Sprintf("新 in_scope 资产 %s 自动生成执行卡（C-00 新面探针，queued）——s4 计划版本 Bump 至 v%d；S4 逐类对账表须扩展该行", assetValue, p.StageStates["s4"].PlanVersion)})

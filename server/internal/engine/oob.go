@@ -5,10 +5,11 @@
 // 悬置两轮 + 指挥室质询 4 分钟），本机通道曾以 run_async 起进程被超时杀掉纯烧 244 分钟。
 //
 // 三模式（与方案 §3 一致）：
-//   A1 local-interactsh  自托管 interactsh-server（自有域+公网入站；回连域名可伪装业务域，交互不出第三方）
-//   C  custom-*          用户自设：interactsh（server+secret）/ dnslog（dnslog.cn 兼容 API）/ webhook（通用收集器）
-//   A2 local-listener    本地 HTTP/DNS 监听器（内网/靶场，目标可直连本机；零外联）
-//   B  public-interactsh 公共 interactsh（oast.pro 等；免配置兜底，受 ROE oob_callback 约束，只允许无害探针）
+//
+//	A1 local-interactsh  自托管 interactsh-server（自有域+公网入站；回连域名可伪装业务域，交互不出第三方）
+//	C  custom-*          用户自设：interactsh（server+secret）/ dnslog（dnslog.cn 兼容 API）/ webhook（通用收集器）
+//	A2 local-listener    本地 HTTP/DNS 监听器（内网/靶场，目标可直连本机；零外联）
+//	B  public-interactsh 公共 interactsh（oast.pro 等；免配置兜底，受 ROE oob_callback 约束，只允许无害探针）
 //
 // auto 回退链（§4.1）：A1 → C → A2 → B → 不可用（盲态类禁测，coverage 强制 needs_follow_up，禁止 ruled_out）。
 // 生命周期：项目级懒启动（首次 oob_check），finishRun 回收——通道永不进 run_async 任务池。
@@ -39,12 +40,12 @@ import (
 )
 
 const (
-	oobRingCap       = 500                    // 每项目回连记录环形缓冲上限（与落盘文件滚动上限一致）
-	oobStartTimeout  = 15 * time.Second       // 通道启动健康等待上限
-	oobTestProjectID = "__settings_test__"    // 设置页连通性测试用临时项目 id
+	oobRingCap       = 500                 // 每项目回连记录环形缓冲上限（与落盘文件滚动上限一致）
+	oobStartTimeout  = 15 * time.Second    // 通道启动健康等待上限
+	oobTestProjectID = "__settings_test__" // 设置页连通性测试用临时项目 id
 	oobPersistFile   = "evidence/oob/interactions.jsonl"
 	oobChannelFile   = "evidence/oob/channel.txt"
-	oobRetryUnavail  = 60 * time.Second       // 通道不可用后的重建间隔（瞬态网络失败不永久阻塞）
+	oobRetryUnavail  = 60 * time.Second // 通道不可用后的重建间隔（瞬态网络失败不永久阻塞）
 )
 
 // oobInteraction 单条回连记录（case 归属由载荷里的 case-id 子串匹配）。
@@ -68,10 +69,10 @@ type oobChannel struct {
 	StartedAt  time.Time
 	SelfCheck  string // ok|fail|skipped
 
-	mu     sync.Mutex
-	ring   []oobInteraction
-	stop   func()
-	fetch  func() []oobInteraction // API 型通道（dnslog/webhook）的远端拉取闭包
+	mu      sync.Mutex
+	ring    []oobInteraction
+	stop    func()
+	fetch   func() []oobInteraction // API 型通道（dnslog/webhook）的远端拉取闭包
 	builtAt time.Time
 }
 
@@ -86,11 +87,11 @@ func (c *oobChannel) addInteraction(in oobInteraction) {
 
 // OOBCoord 通道协调器（挂在 Orchestrator 上；每项目一条通道）。
 type OOBCoord struct {
-	mu      sync.Mutex
-	ch      map[string]*oobChannel
-	once    map[string]*sync.Once
-	cfg     config.OOBConfig  // config.json 基线
-	ov      *config.OOBConfig // 设置页覆盖（nil=未覆盖；保存后热生效）
+	mu        sync.Mutex
+	ch        map[string]*oobChannel
+	once      map[string]*sync.Once
+	cfg       config.OOBConfig  // config.json 基线
+	ov        *config.OOBConfig // 设置页覆盖（nil=未覆盖；保存后热生效）
 	exec      *tools.Executor
 	logFn     func(p *store.Project, stageID, text string)
 	roeDeny   func() bool // ROE oob_callback=deny 时 true（外部回连全禁，仅 A2 本地监听可用）
@@ -104,7 +105,7 @@ func NewOOBCoord(cfg config.OOBConfig, exec *tools.Executor, logFn func(p *store
 // SetOverride 设置页保存后热生效（nil=清除覆盖回 config.json）。
 // v7.0.0 核对加固⑧：热生效必须作用于已建通道——原先缓存通道沿用旧配置直到项目结束，
 // "保存即热生效"只对未启动项目成立；现保存即回收全部在跑通道，下次 oob_check 按新配置重建
-//（运营者显式保存即明确意图；盲态门随后按新通道状态裁决，如实不滞后）。
+// （运营者显式保存即明确意图；盲态门随后按新通道状态裁决，如实不滞后）。
 func (c *OOBCoord) SetOverride(ov *config.OOBConfig) {
 	c.mu.Lock()
 	chans := make([]*oobChannel, 0, len(c.ch))
@@ -151,7 +152,7 @@ func normalizeOOBDepth(s string) string {
 	if len(t) == 1 {
 		t = "D" + t
 	}
-	if len(t) == 2 && t[0] == 'D' && t[1] >= '0' && t[1] <= '4' {
+	if len(t) == 2 && t[0] == 'D' && t[1] >= '0' && t[1] <= '5' { // v8.5.0 S3：阶梯扩展 D0-D5（D5=原语凑链成立）
 		return t
 	}
 	return ""
@@ -299,9 +300,28 @@ func (c *OOBCoord) PollText(p *store.Project, caseID string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "回连记录 %d 条（case=%s）：\n", len(recs), caseID)
 	for _, r := range recs {
-		fmt.Fprintf(&b, "- %s [%s] %s ← %s\n", r.Ts, r.Protocol, r.FullID, r.Remote)
+		// v8.2.0 R8（三视角审计·红队 E2）：回连记录是攻击者/目标完全可控的字节——出口消毒
+		fmt.Fprintf(&b, "- %s [%s] %s ← %s\n", sanitizeOOBText(r.Ts), r.Protocol, sanitizeOOBText(r.FullID), sanitizeOOBText(r.Remote))
 	}
 	b.WriteString("下一步：立即把本结论写 evidence/oob/（EV- 编号引用本记录）并 update_coverage 登记（depth=D3）——公共通道记录留存短，落证勿延迟。\n")
+	return b.String()
+}
+
+// sanitizeOOBText v8.2.0 R8：回连记录字符集白名单——字母数字与 case-id/URL 常用
+// 标点保留，注入特征字符（< > $ ` ( ) 等指令伪装面）以 \xHH 转义展示，载荷不可读、
+// 合法 case-id 不受损。
+func sanitizeOOBText(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
+			r == '.', r == '-', r == ':', r == '/', r == ' ', r == '_', r == '%',
+			r == '=', r == '?', r == '&', r == '+', r == ',', r == '[', r == ']':
+			b.WriteRune(r)
+		default:
+			fmt.Fprintf(&b, "\\x%02x", r)
+		}
+	}
 	return b.String()
 }
 
@@ -760,15 +780,15 @@ func dnsReply(q []byte) []byte {
 		return nil
 	}
 	resp := make([]byte, 0, pos+16)
-	resp = append(resp, q[:2]...)                            // ID
-	resp = append(resp, 0x81, 0x80)                          // 响应+递归可用
-	resp = append(resp, q[4:6]...)                           // QDCOUNT 原样
-	resp = append(resp, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00)  // ANCOUNT=1 其余 0
-	resp = append(resp, q[12:pos]...)                        // 原问题段
-	resp = append(resp, 0xC0, 0x0C)                          // 名字指针
-	resp = append(resp, 0x00, 0x01, 0x00, 0x01)              // TYPE=A CLASS=IN
-	resp = append(resp, 0x00, 0x00, 0x00, 0x3C)              // TTL=60
-	resp = append(resp, 0x00, 0x04, 127, 0, 0, 1)            // RDLENGTH + 127.0.0.1
+	resp = append(resp, q[:2]...)                           // ID
+	resp = append(resp, 0x81, 0x80)                         // 响应+递归可用
+	resp = append(resp, q[4:6]...)                          // QDCOUNT 原样
+	resp = append(resp, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00) // ANCOUNT=1 其余 0
+	resp = append(resp, q[12:pos]...)                       // 原问题段
+	resp = append(resp, 0xC0, 0x0C)                         // 名字指针
+	resp = append(resp, 0x00, 0x01, 0x00, 0x01)             // TYPE=A CLASS=IN
+	resp = append(resp, 0x00, 0x00, 0x00, 0x3C)             // TTL=60
+	resp = append(resp, 0x00, 0x04, 127, 0, 0, 1)           // RDLENGTH + 127.0.0.1
 	return resp
 }
 
@@ -858,6 +878,10 @@ func (c *OOBCoord) persistInteraction(p *store.Project, in oobInteraction) {
 	if p.ID == oobTestProjectID { // v7.0.0 核对加固④：连通性测试不落任何项目工作区
 		return
 	}
+	// v8.2.0 R8：落盘前消毒——证据语料会被收口门/对账语料反复读回，注入载荷不得持久放大
+	in.FullID = sanitizeOOBText(in.FullID)
+	in.Summary = sanitizeOOBText(in.Summary)
+	in.Remote = sanitizeOOBText(in.Remote)
 	c.persistMu.Lock()
 	defer c.persistMu.Unlock()
 	line, err := json.Marshal(in)

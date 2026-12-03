@@ -30,7 +30,7 @@
     <div class="sec-title" style="margin-top:12px">战利品（{{ loot.length }}）——凭据/票据掩码登记，横向复用第一入口</div>
     <div v-if="!loot.length" class="empty">暂无战利品（record_loot 只登记掩码摘要，不存明文）</div>
     <table v-if="loot.length" class="b-table">
-      <thead><tr><th>类型</th><th>目标</th><th>掩码</th><th>状态</th><th>来源</th></tr></thead>
+      <thead><tr><th scope="col">类型</th><th scope="col">目标</th><th scope="col">掩码</th><th scope="col">状态</th><th scope="col">来源</th></tr></thead>
       <tbody>
         <tr v-for="l in loot" :key="l.id">
           <td>{{ l.type }}</td>

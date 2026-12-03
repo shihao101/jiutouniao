@@ -38,7 +38,7 @@ tags: 白盒,代码审计,0day,源码,灰盒,s3,s4
 ## Execution Profile 标注（v5.3.2）
 
 - 源码检索/阅读全部只读（L0），生产档可执行；验证投递按对应漏洞类技能的档位约束。
-- **源码工件不得外传**：不上传公网分析服务、不分发（production_safe/isolated_lab 同禁）。
+- **源码工件不得外传**：不上传公网分析服务、不分发（production_safe/redteam 同禁）。
 
 ## 关联技能
 

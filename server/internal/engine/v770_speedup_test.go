@@ -137,7 +137,7 @@ func TestV770P4SkillFirstCompaction(t *testing.T) {
 	msgs = append(msgs, llm.Message{Role: "user", Content: "近端"}, llm.Message{Role: "tool", Content: "近端2"})
 	// 补尾部消息：keepRecent=4 的保护区不能覆盖技能回执（i=2 必须在可裁区）
 	for i := 0; i < 6; i++ {
-		msgs = append(msgs, llm.Message{Role: "assistant", Content: "分析轮。" }, llm.Message{Role: "tool", Content: "回执。"})
+		msgs = append(msgs, llm.Message{Role: "assistant", Content: "分析轮。"}, llm.Message{Role: "tool", Content: "回执。"})
 	}
 	out, _ := compactMsgsWithArchiveFloor(msgs, 3000, 1500, 4, nil)
 	skillStub, smallStub := false, false

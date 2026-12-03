@@ -23,6 +23,11 @@ tags: 路由,索引,总览,s2,s3,s4,s5
 | 安全响应头缺口（CSP/HSTS/Cookie 属性/框架泄露，C-25 头面） | http-security-headers | tls-deep-audit |
 | 测试项需要登录态（登录后注入/越权矩阵/存储型/逻辑滥用/注册面评估） | session-state-chain | auth-bypass |
 | 前端 bundle/依赖/ source map | frontend-sca | — |
+| SPA 目标认证态判定（HTML 空壳/JS bundle/用户提供 Cookie 验证） | spa-auth-detection | session-management, spa-auth-detection |
+| 凭据提取（JS API Key/云元数据 SSRF 链/SQLi 凭据回登/CI 泄露/MITM） | credential-extraction | session-state-chain, identity-bootstrapping |
+| OAuth/SSO/SAML/OIDC 认证流测试（code 交换/redirect_uri/XSW/跨域传播） | oauth-sso-flow | auth-bypass, identity-flow-audit |
+| 带态测试中会话管理（活性检测/续期/多角色并行/降级检测） | session-management | session-state-chain, browser-auth |
+| 前端 bundle/依赖/ source map | frontend-sca | — |
 | 侦察/资产测绘/子域与端口方法论总纲（S2） | recon-playbook | intel-factory |
 | 常规 Web 面 OWASP Top10 逐项清单 | web-top10 | injection-points |
 | APP 动态链实操（root/抓包/Frida/绕过） | app-dynamic-audit | app-static-audit |
@@ -48,6 +53,8 @@ tags: 路由,索引,总览,s2,s3,s4,s5
 | 短信验证码/改绑/激活流程 | logic-sms-otp-matrix | auth-flow-deep |
 | JS 挑战型 WAF（$_ts/瑞数）特征 | js-challenge-waf-playbook | channel-snapshot |
 | 限速/连接级阻断（000 突发、扫描后全 filtered） | rate-limit-playbook | scan-tiering |
+| 通道不可达/TLS EOF/WAF 挑战页拦截（换通道复测） | channel-first | channel-snapshot, js-challenge-waf-playbook |
+| 多目标覆盖缺口/目标级轮转/收口缺口矩阵修补 | t0-minimum-probe | coverage-contract（policies） |
 | 全封闭站（未授权路径统一 403/508/502） | closed-site-playbook | payload-mutation-algebra |
 | 网关统一 token 鉴权 + 精确白名单（401 invalid token） | gateway-filter-playbook | api-idor |
 | 安全设备/管理面（自签证书、登录加密、UA 过滤） | appliance-mgmt-playbook | browser-auth |
@@ -202,7 +209,7 @@ tags: 路由,索引,总览,s2,s3,s4,s5
 | iOS 应用只有静态候选无动态验证 | app-ios-audit v5.6.0 动态轨分级 | app-dynamic-audit |
 | 云凭据在手不知权限边界 | cloud-security v5.6.0 分云 IAM 矩阵（simulate/can-i） | k8s-attack |
 | JWT/签名/会话伪造面（拿到样例令牌） | jwt-crypto v5.6.0 矩阵（jwt_tool/PyJWT 已固化） | auth-flow-deep / crypto-offensive |
-| 取得域内哈希后想证明接管级影响 | ad-attack v5.6.0 票据伪造链（Golden/Silver/PtT，Lab Only） | password-offline |
+| 取得域内哈希后想证明接管级影响 | ad-attack v5.6.0 票据伪造链（Golden/Silver/PtT，Red Team Only） | password-offline |
 
 ## 三、开工三件套
 
@@ -221,3 +228,4 @@ project-warmup（预热）→ scan-tiering（分级扫描）→ parallel-executi
 | 小程序身份组 | miniapp-audit / miniapp-server / miniapp-platform-login / miniapp-host-isolation / miniapp-cloud-identity / miniapp-privacy-governance | 解包与前端=audit；解包 API 与云侧=server；授权码生命周期与身份绑定=platform-login；宿主桥接与跨小程序隔离=host-isolation；云资源身份与部署边界=cloud-identity；备案披露与 SDK 治理（独立定性）=privacy-governance——登录链结论作为 server 面越权矩阵的会话基线，治理类不进漏洞计数 |
 | 状态机组 | business-state-machine / logic-csrf-deser / race-condition | 多步流程非法转移=state-machine；CSRF/token=logic-csrf-deser；纯并发窗口=race-condition |
 | 身份流程组 | identity-flow-audit / auth-flow-deep / weak-cred-bruteforce / auth-bypass | 验证码/重置/OAuth/注册逐问=identity-flow-audit；完整认证流与 MFA=auth-flow-deep；口令面与拆分=weak-cred-bruteforce；认证机制泛查与绕过面（无密钥材料、无完整流程图）=auth-bypass |
+- **有源码/仓库授权（白盒）** → `whitebox-sink-hunting`（specW W4 双链路）+ specW 专项全条目

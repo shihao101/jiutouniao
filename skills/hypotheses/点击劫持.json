@@ -1,0 +1,9 @@
+{
+ "class": "点击劫持",
+ "density_min": 0.8,
+ "families": [
+  "XFO与frame-ancestors缺失",
+  "敏感操作iframe可达",
+  "嵌套与覆盖向量"
+ ]
+}

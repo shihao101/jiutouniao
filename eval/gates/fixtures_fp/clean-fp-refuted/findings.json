@@ -1,0 +1,7 @@
+[
+  {"id": "F-OK1", "title": "上传点可执行任意脚本", "severity": "高", "confidence": "确证", "source": "manual_test",
+   "detail": "实测执行回显，原文 evidence/s4-rce.txt",
+   "poc": [{"request": "GET /upload.sh HTTP/1.1", "response": "HTTP/1.1 200 uid=0(root)"}],
+   "refutations": [{"assumption": "WAF 放行导致的假阳性", "ruled_out": "直连后端复现同回显"}]},
+  {"id": "F-OK2", "title": "nuclei 报反射 XSS 命中", "severity": "中", "confidence": "疑似", "source": "tool_alert", "detail": "待人工复现"}
+]

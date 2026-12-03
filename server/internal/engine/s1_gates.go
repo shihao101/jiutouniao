@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"jiutouniao/internal/config"
@@ -41,8 +42,8 @@ func (o *Orchestrator) assetTestBlockedAssets(p *store.Project, command string) 
 	}
 	// v6.3.2：剥除被动 DNS/WHOIS 查询段——归属核实类只读查询不因 shadow_pending 资产名
 	// 出现在查询参数中被拦（实战 S1：dig henetc.edu.cn NS/SOA ×8 被拦，归属核实被迫绕道）。
-	command = stripDNSQuerySegments(command)
-	assets, _ := o.store.ListAssets(p.ID)
+	command = o.stripDNSQuerySegmentsFor(command)
+	assets, _ := o.store.ListAssetsCached(p.ID) // v8.4.0 §3.5 投影缓存
 	if len(assets) == 0 {
 		return nil
 	}
@@ -307,11 +308,27 @@ var dnsQuerySegmentRe = regexp.MustCompile(`(?im)(?:^|[;|&])\s*(?:dig|host|nsloo
 
 // stripDNSQuerySegments 剥除命令中的被动 DNS/WHOIS 查询段（axfr=对目标 DNS 服务器的主动
 // 区域传送——原文出现 axfr 字样即整体不做豁免，保守不新增放行面）。
+// v8.2.0 R6（三视角审计·红队 B1/B4）：查询段含凭据中介文件引用（.jtn-cred）时不豁免——
+// dig qname 外带凭据明文是已确认绕过链（dig $(cat .jtn-cred/N).oast.pro），交回范围门拦截。
 func stripDNSQuerySegments(command string) string {
-	if strings.Contains(strings.ToLower(command), "axfr") {
+	lc := strings.ToLower(command)
+	if strings.Contains(lc, "axfr") || strings.Contains(command, ".jtn-cred") {
 		return command
 	}
 	return dnsQuerySegmentRe.ReplaceAllString(command, " ")
+}
+
+// stripDNSQuerySegmentsFor v8.2.0 回退开关：guard.cred_exfil_guard=false 时恢复原
+// 无条件豁免（R6 三件套——范围门规则/stripDNS 例外/嵌套替换扫描——同一开关整体回退）。
+func (o *Orchestrator) stripDNSQuerySegmentsFor(command string) string {
+	if !o.guardEnabled(func(g *config.GuardConfig) *bool { return g.CredExfilGuard }) {
+		lc := strings.ToLower(command)
+		if strings.Contains(lc, "axfr") {
+			return command
+		}
+		return dnsQuerySegmentRe.ReplaceAllString(command, " ")
+	}
+	return stripDNSQuerySegments(command)
 }
 
 // ---- ⑤ 逐目标对账 ----
@@ -548,6 +565,8 @@ func (o *Orchestrator) s1ClosureIssues(p *store.Project) []string {
 			issues = append(issues, fmt.Sprintf("收口被拦截（S1 逐目标对账）：目标 %s 的资产记录缺少范围判定（scope_status）——请补齐授权状态与判定依据。", t))
 		}
 	}
+	// v8.7.0 G1.3 行为类分型门（K2）：s1 交付物须含 behavior_class 判定行
+	issues = append(issues, o.behaviorClassIssues(p)...)
 	// ⑪：项目声明 OOBRequired=true 时核验通道产物（guard.require_s1_oob_channel）
 	if p.OOBRequired && o.guardEnabled(func(g *config.GuardConfig) *bool { return g.RequireS1OOBChannel }) {
 		ch, err := o.exec.ReadFile(p.ID, "evidence/oob/channel.txt")
@@ -587,6 +606,7 @@ type ROERuntimeEnforcer struct {
 	maxConn    int
 	cooldown   string
 	rotCap     string
+	mu         sync.Mutex  // v8.2.0 S5：connLog/lastSilent 并发防护（parallelizableTool 并发 dispatch）
 	connLog    []time.Time // 目标定向执行时间戳（滑动窗口）
 	lastSilent time.Time   // full-silence 冷却起点
 }
@@ -710,18 +730,25 @@ func (e *ROERuntimeEnforcer) Check(stageID, command string, now time.Time) strin
 			now.UTC().Format("2006-01-02T15:04Z"), e.profile.Values["windows"])
 	}
 	if e.maxConn > 0 {
+		e.mu.Lock()
 		e.trimConnLog(now)
 		if len(e.connLog) >= e.maxConn {
-			return fmt.Sprintf("执行被拦截（ROE 连接预算）：目标定向执行已达 max_conn_per_s=%d 的进程级预算上限；请降低并发/改批量形态并稍后重试（⚠ 进程级近似计量，非出口层线速）。", e.maxConn)
+			e.mu.Unlock()
+			return fmt.Sprintf("执行被拦截（ROE 连接预算）：目标定向执行已达 max_conn_per_s=%d 的项目级预算上限；请降低并发/改批量形态并稍后重试（⚠ 项目级近似计量，非出口层线速）。", e.maxConn)
 		}
 		e.connLog = append(e.connLog, now)
+		e.mu.Unlock()
 	}
-	if e.cooldown == "full-silence" && !e.lastSilent.IsZero() && now.Sub(e.lastSilent) < 5*time.Minute {
+	e.mu.Lock()
+	silent := e.lastSilent
+	e.mu.Unlock()
+	if e.cooldown == "full-silence" && !silent.IsZero() && now.Sub(silent) < 5*time.Minute {
 		return "执行被拦截（ROE 冷却协议）：cooldown_protocol=full-silence 生效中，该目标全部流量静默至冷却结束。"
 	}
 	return ""
 }
 
+// trimConnLog 调用方必须持 e.mu（Check 内加锁调用）。
 func (e *ROERuntimeEnforcer) trimConnLog(now time.Time) {
 	keep := e.connLog[:0]
 	for _, t := range e.connLog {
@@ -735,7 +762,9 @@ func (e *ROERuntimeEnforcer) trimConnLog(now time.Time) {
 // NoteCooldown ⑧：行为预算器触发静默冷却时联动记录起点（full-silence 语义）。
 func (e *ROERuntimeEnforcer) NoteCooldown(now time.Time) {
 	if e != nil && e.cooldown == "full-silence" {
+		e.mu.Lock()
 		e.lastSilent = now
+		e.mu.Unlock()
 	}
 }
 
@@ -749,6 +778,23 @@ func (e *ROERuntimeEnforcer) UnenforcedFields() []string {
 		out = append(out, "rotation（出口轮换额度需出口层支持——当前仅登记不强制，Digest 已标注）")
 	}
 	return out
+}
+
+// roeAckAffirmative v8.2.0 S12（三视角审计·实战 B-4）：ROE ack 肯定词判定——
+// 原 5 词硬编码把 OK/好的/可以/没问题/是的 判为拒绝（烧轮次+用户挫败）；扩词表 +
+// 常见前缀形态（ok，/好的，）。否定词不前缀匹配（「确认拒绝」不误判为肯定）。
+func roeAckAffirmative(answer string) bool {
+	norm := strings.ToLower(strings.TrimSpace(answer))
+	switch norm {
+	case "yes", "y", "ok", "okay", "是", "是的", "确认", "同意", "好的", "可以", "没问题", "对":
+		return true
+	}
+	for _, p := range []string{"yes，", "yes,", "ok，", "ok,", "okay，", "okay,", "好的，", "好的,", "确认，", "确认,", "同意，", "同意,", "可以，", "可以,"} {
+		if strings.HasPrefix(norm, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // ---- ⑫ S1 子域候选合并器 ----
@@ -983,10 +1029,23 @@ func (o *Orchestrator) requestROEAck(ctx context.Context, p *store.Project, stag
 	o.log(p, stageID, fmt.Sprintf("❓ ROE 红线确认[%s]：%s", id, firstLine(question)))
 	answer, err := o.askWaiterBlocking(ctx, id, p.ID, stageID)
 	if err != nil {
+		// v8.4.0 方案v2 §2.7：屏障等待超时→阶段置 paused（不重试复述空转）；人工在 Web
+		// 提问卡确认 yes 后重跑该阶段续接。ctx 取消（项目被杀）不误置暂停。
+		if strings.Contains(err.Error(), "等待超时") && ctx.Err() == nil {
+			if st := p.StageStates[stageID]; st != nil {
+				st.Status = "paused"
+				st.PauseReason = "ROE 红线确认等待超时——人工在 Web 提问卡回答 yes 后重跑该阶段继续"
+				st.Summary = "ROE 红线确认屏障等待超时，阶段暂停：未收口不标记完成"
+				_ = o.saveLiveP(p)
+			}
+			_, _ = o.store.AddTimeline(&store.TimelineEvent{ProjectID: p.ID, Stage: stageID,
+				Event: "⏸ ROE 红线确认等待超时，阶段置 paused", Detail: "人工确认后重跑该阶段续接；不重试复述空转"})
+			o.log(p, stageID, "⏸ ROE 红线确认等待超时，阶段置 paused——人工确认后重跑续接")
+			return "ROE 红线确认等待超时：" + err.Error() + "。本阶段已置为 paused（不重试空转）——请人工在 Web 提问卡确认四要素后，在「阶段流水线」重跑本阶段继续。"
+		}
 		return "红线确认失败（" + err.Error() + "）：ROEAcknowledgedAt 未置位，命令通道保持拦截；请重新复述四要素并再次 request_user_input(purpose=roe_ack)。"
 	}
-	norm := strings.ToLower(strings.TrimSpace(answer))
-	affirmative := norm == "yes" || norm == "y" || norm == "是" || norm == "确认" || norm == "同意" || strings.HasPrefix(norm, "yes，") || strings.HasPrefix(norm, "yes,")
+	affirmative := roeAckAffirmative(answer)
 	if !affirmative {
 		_, _ = o.store.AddTimeline(&store.TimelineEvent{ProjectID: p.ID, Stage: stageID,
 			Event: "ROE 红线确认未通过（回答=" + truncateText(strings.TrimSpace(answer), 40) + "）", Detail: "命令通道保持拦截；需重新确认"})
@@ -997,7 +1056,7 @@ func (o *Orchestrator) requestROEAck(ctx context.Context, p *store.Project, stag
 	if lp := o.liveP[p.ID]; lp != nil {
 		lp.ROEAcknowledgedAt = now
 	}
-	_ = o.store.SaveProject(p)
+	_ = o.saveLiveP(p)
 	_, _ = o.store.AddTimeline(&store.TimelineEvent{ProjectID: p.ID, Stage: stageID,
 		Event: "✅ ROE 红线四要素已确认（" + now + "，提问 " + id + "）", Detail: truncateText(question, 200)})
 	_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,

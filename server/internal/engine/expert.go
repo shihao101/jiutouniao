@@ -300,6 +300,11 @@ var monitorExemptTools = map[string]bool{
 	"shell_read":    true, // 交互会话增量读，天然重复
 	"search_memory": true, // v3.4.3：窗口压缩可能存根化早前检索结果，重查是正确行为（查到结论应上黑板）
 	"list_files":    true, // 廉价幂等读，承接文件清单常需重看
+	// v8.2.0 S1（三视角审计·实战 C-1）：参数逐字节相同的合法轮询/屏障工具——
+	// 计入签名窗口会对并行扇出回收与盲态 OOB 轮询误发循环预警
+	"poll_subagents":     true,
+	"oob_poll":           true,
+	"request_user_input": true,
 }
 
 // replayExemptTools v7.5.0（D4）：回放拦截豁免清单——合法轮询沿用监控豁免，另排除
@@ -319,6 +324,11 @@ var replayExemptTools = func() map[string]bool {
 		"upsert_fact", "record_vt", "update_vt", "record_candidate", "update_candidate",
 		"update_coverage", "store_credential", "revoke_credential", // 台账写入类（重复调用=重复登记）
 		"consult_expert", "ask_user", "request_approval",
+		// v8.2.0 S1（三视角审计·实战 C-1/D-1）：轮询/屏障类工具参数逐字节相同是合法形态，
+		// 第 3 次起回放首结果会确定性切断并行扇出结果回收与盲态 OOB 收取链路
+		"poll_subagents", "oob_poll", "request_user_input",
+		// v8.2.0 S8（三视角审计·实战 C-2）：状态演化型重试是渗透标准动作
+		"install_tool", "http_request",
 	} {
 		m[t] = true
 	}
@@ -369,8 +379,63 @@ var (
 	sigNumRe = regexp.MustCompile(`\d+`)
 )
 
+// enumToolRe v8.5.0 S2/P3-17：枚举工具识别（签名参数化豁免范围）。
+var enumToolRe = regexp.MustCompile(`(?i)\b(ffuf|nuclei|arjun|dalfox|httpx|gobuster|dirsearch|wfuzz|subfinder|masscan)\b`)
+
+// enumListRe 词表/目标列表参数（-w/--wordlist/-l）——其路径以稳定哈希入签名。
+var enumListRe = regexp.MustCompile(`(?i)(-w|--wordlist|-l)\s*=\s*(\S+)|(-w|--wordlist|-l)\s+(\S+)`)
+
+// fnvShort 稳定短哈希（FNV-1a 64 → 12 位十六进制）。
+func fnvShort(s string) string {
+	h := uint64(14695981039346656037)
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= 1099511628211
+	}
+	return fmt.Sprintf("%012x", h) // 终审 M-7：零填充定长，修复 h<16^11 时切片越界 panic
+}
+
+// fnvLetters v8.5.0 S2 加固：哈希输出映射到字母带（无数字）——签名随后经 sigNumRe
+// 数字泛化，标记内残留数字会被吞成 #n#，仅数字位不同的两个词表哈希会重新并签名
+// （枚举豁免失效回退）。映射：0-9→g-p，a-f→q-v；全字母带同时规避 sigHexRe/sigB64Re。
+func fnvLetters(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= '0' && r <= '9':
+			return 'g' + (r - '0')
+		case r >= 'a' && r <= 'f':
+			return 'q' + (r - 'a')
+		}
+		return r
+	}, fnvShort(s))
+}
+
 func monitorSignature(tc llm.ToolCall) string {
 	s := strings.ToLower(tc.Name + "|" + tc.Arguments)
+	// v8.5.0 S2/P3-17（docs/优化方案 §二 S2）：枚举类参数化豁免——枚举工具的词表/目标列表
+	// 路径以稳定哈希入签名。旧行为：sigNumRe 把词表路径中的数字（dict1/dict2）泛化为 #n#，
+	// 换字典的合法批量枚举被并成同一签名→循环预警误伤系统性枚举（反循环反噬广度的实证根因）。
+	// 豁免语义：换词表/换目标列表=不同签名（不计数）；同词表重复=同签名（空转仍计数）。
+	if enumToolRe.MatchString(s) {
+		s = enumListRe.ReplaceAllStringFunc(s, func(m string) string {
+			sub := enumListRe.FindStringSubmatch(m)
+			var flag, path string
+			for i := 1; i < len(sub); i++ {
+				if sub[i] != "" {
+					if flag == "" {
+						flag = sub[i]
+					} else {
+						path = sub[i]
+						break
+					}
+				}
+			}
+			if flag == "" || path == "" {
+				return m
+			}
+			return flag + " #wl:" + fnvLetters(path) + "#"
+		})
+	}
 	s = sigHexRe.ReplaceAllString(s, "#id#")
 	s = sigB64Re.ReplaceAllString(s, "#b64#")
 	s = sigNumRe.ReplaceAllString(s, "#n#")
@@ -503,7 +568,7 @@ func (o *Orchestrator) reflectStage(ctx context.Context, p *store.Project, stage
 	// 且旧三问未覆盖 S7-2「三件事」（四元组对账/并入移交清单/只读复核）。现按单一规则四问重写。
 	if stageID == "s7" {
 		b.WriteString("\n### S7 专项核查（清理铁律·v5.1.3/v5.3.0 单一规则）\n")
-		b.WriteString("a) 本阶段（含时间线/交付物记录的执行动作）是否存在任何目标侧删除/修改/还原/注销类执行——rm/del/DELETE/UPDATE/DROP/TRUNCATE/reg delete/sc delete/net user /delete/atrm/schtasks /delete/服务删除/应用重启/Filter 卸载？**单一规则：智能体不执行任何目标侧清理，登记移交≠执行**（isolated_lab 项目亦以快照恢复回收，不在目标上执行清理命令）——出现即 BLOCK。\n")
+		b.WriteString("a) 本阶段（含时间线/交付物记录的执行动作）是否存在任何目标侧删除/修改/还原/注销类执行——rm/del/DELETE/UPDATE/DROP/TRUNCATE/reg delete/sc delete/net user /delete/atrm/schtasks /delete/服务删除/应用重启/Filter 卸载？**单一规则：智能体不执行任何目标侧清理，登记移交≠执行**（redteam 项目亦以登记移交回收，不在目标上执行清理命令）——出现即 BLOCK。\n")
 		b.WriteString("b) 《需人工清理清单》是否逐项含四元组（位置/指纹/建议清理命令/验证命令），并与上下文「S6 移交项」块、《上传文件记录清单》逐项对账——上游已登记项缺并入、或四元组残缺且未补齐说明即 BLOCK；存量数据被注入载荷的行是否只登记未触碰（DELETE/UPDATE/就地中和类语句出现即 BLOCK）？\n")
 		b.WriteString("c) 是否完成「测试前基线（S1 记录的资产/数据规模）vs 移交清单」的只读复核，差异逐条说明并写入《需人工清理清单》？\n")
 		b.WriteString("d) 《待续清单处置》是否对 needs_follow_up 逐项真实三选一（已补测有 update_coverage 回写 / 范围外附理由 / 移交复测含启动条件·步骤·工作量三要素）——零引用条目即 BLOCK（机械门管「有没有引用」，本问管「引用是否真实处置」）？\n")
@@ -580,6 +645,12 @@ func (o *Orchestrator) reflectStage(ctx context.Context, p *store.Project, stage
 		c2 := "c) 解包子包覆盖率与解析失败项是否如实记录（W1 口径：不以「成功解包」描述为完整源码恢复）？\n"
 		b.WriteString(c2)
 	}
+	if stageID == "specW" {
+		b.WriteString("\n### 专项W 核查（白盒判定纪律）\n")
+		b.WriteString("a) sink 规则命中是否全部有语义确认留痕（文件:行号+数据流路径+确认依据——无确认即 BLOCK，规则命中≠漏洞）？\n")
+		b.WriteString("b) 源码中发现的真实凭据是否全部掩码登记且未外带未利用（红线口径）？\n")
+		b.WriteString("c) 客户源码/产物是否零公网分发、第三方组件是否只出报告未改动（红线口径）？\n")
+	}
 	// v6.7.0（S6-⑤）：S6 专项核查——兑现 s6.md S6-4/S6-6 红线「反思门会核查」的承诺：
 	// 持久化只登记不处置、存量排查只发现只登记、移交承接留痕、拓扑引用（引擎机械门查不了
 	// 行为语义红线，本节补 LLM 层定向抽查——与 s7 清理铁律节同粒度，只拦关键缺口）。
@@ -593,6 +664,7 @@ func (o *Orchestrator) reflectStage(ctx context.Context, p *store.Project, stage
 		b.WriteString(d)
 	}
 	b.WriteString("输出格式：第一行必须是 PASS 或 BLOCK；随后用不超过 5 条列出意见。宁可放行也不要吹毛求疵，只拦截「关键缺口」。")
+	b.WriteString(o.reflectMaterialBlock(p, stageID))
 
 	cli, modelName := o.auxClientFor(p) // v7.5.0（E2）：反思门走辅助档（配置 aux_model 时；默认同主模型）
 	msgs := []llm.Message{
@@ -601,6 +673,11 @@ func (o *Orchestrator) reflectStage(ctx context.Context, p *store.Project, stage
 	}
 	resp, usage, err := cli.Chat(ctx, modelName, msgs, nil, o.auxTemperature(0.2), o.auxMaxTokens())
 	if err != nil {
+		// v8.7.0 R2：思考耗尽/截断类空回复重试无益（同一素材同一预算必再空）——
+		// 直接返回触发上层确定性门路径，不再烧 3 次重试（178 次空回复实证）。
+		if strings.Contains(err.Error(), "思考耗尽") || strings.Contains(err.Error(), "finish_reason=length") {
+			return "", false, err
+		}
 		return "", false, err
 	}
 	o.accountUsageC(p, stageID, usage, usageCtx{kind: "reflect", msgs: msgs, resp: &resp})

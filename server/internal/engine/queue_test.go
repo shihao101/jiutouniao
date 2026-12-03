@@ -106,7 +106,7 @@ func TestEvidenceCriteriaIssuesDowngrade(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	issues := o.evidenceCriteriaIssues(&store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P4C"}, "s4")
+	issues := o.evidenceCriteriaIssues(&store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P4C"}, "s4")
 	if len(issues) != 1 {
 		t.Fatalf("期望 1 条判据抽查 issue，实际 %d: %v", len(issues), issues)
 	}
@@ -125,7 +125,7 @@ func TestEvidenceCriteriaIssuesDowngrade(t *testing.T) {
 		t.Error("中危条目不应被降级")
 	}
 	// 降级后不应再触发（幂等，防重复拦截）
-	if again := o.evidenceCriteriaIssues(&store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P4C"}, "s4"); len(again) != 0 {
+	if again := o.evidenceCriteriaIssues(&store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P4C"}, "s4"); len(again) != 0 {
 		t.Errorf("降级后不应再次触发: %v", again)
 	}
 }

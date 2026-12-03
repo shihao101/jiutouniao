@@ -97,9 +97,6 @@ export const stream = reactive({
         this.pushEvent({ kind: 'msg', role: data.role || 'assistant', stage: data.stage, text: data.text, ts: new Date().toISOString(), seq: data.seq })
         return true
       case 'stage_tool':
-      case 'chat_tool':
-        this.pushEvent({ kind: 'tool', stage: data.stage, tool: data.tool, args: data.args, result: data.result, ts: new Date().toISOString(), seq: data.seq })
-        return true
       case 'log':
         if (data.text) this.pushEvent({ kind: 'log', stage: data.stage, text: data.text, ts: data.ts, seq: data.seq })
         return true

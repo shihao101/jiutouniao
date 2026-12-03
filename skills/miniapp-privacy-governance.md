@@ -48,7 +48,7 @@ grep -rEo "(com\.[a-z0-9.]+|cn\.[a-z0-9.]+)" unpacked/ --include="*.js" | sort -
 ## 四、Execution Profile 标注
 
 - production_safe（默认）：全部只读证据收集；查询渠道官方；删除路径验证仅限自有测试身份。
-- isolated_lab：不适用（本技能无高危动作，两档口径一致）。
+- redteam：不适用（本技能无高危动作，两档口径一致）。
 
 ## 五、产出对接
 

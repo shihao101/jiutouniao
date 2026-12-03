@@ -1,7 +1,7 @@
 ---
 id: dependency-confusion
 title: 依赖混淆（内部包名侦察/无害 PoC/多生态解析差异）
-tags: 供应链,依赖混淆,CI,侦察,s2,s4
+tags: 供应链,依赖混淆,CI,侦察,s2,s4,specW
 ---
 # 依赖混淆（Dependency Confusion）
 

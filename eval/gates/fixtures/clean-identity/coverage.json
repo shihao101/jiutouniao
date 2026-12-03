@@ -1,0 +1,5 @@
+[
+  {"endpoint": "/api/list", "vuln_class": "越权", "status": "no_issue_found", "observed_result": "negative_valid", "notes": "viewer/operator 差分一致 200", "identity_ref": "idn-C1"},
+  {"endpoint": "/api/list", "vuln_class": "越权", "status": "vulnerable", "notes": "operator 可改 owner", "identity_ref": "idn-C2"},
+  {"endpoint": "/api/public", "vuln_class": "信息泄露", "status": "no_issue_found", "observed_result": "negative_valid", "notes": "匿名面阴性"}
+]

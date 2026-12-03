@@ -1,5 +1,6 @@
 <template>
   <div class="page">
+      <div class="pagehead"><h2>报告</h2><span class="sub">攻击路径图 · report.md · 结项导出</span></div>
     <!-- v3.7.0 攻击路径图（交付视图）：graphviz 渲染的 SVG，缺省自动隐藏 -->
     <div class="card" v-if="graphSvg">
       <h4>攻击路径图（黑板事实缝合，attack-graph）</h4>
@@ -29,11 +30,18 @@ const graphSvg = ref('')
 const exportHint = ref('结项后自动导出（findings.json / findings.sarif 2.1.0）')
 
 // v3.7.0 攻击路径图：读 deliverables/attack-graph.svg（graphviz 渲染；无 graphviz 环境时自动隐藏）
+// v10.0.0（方案 §9.1 请求失败项）：先查文件清单再取内容——未生成时不再发起 404 请求
+//（浏览器把 fetch 404 记入 console；E2E 口径 console 错误必须为 0）。
 async function loadGraph() {
   graphSvg.value = ''
   if (!projects.currentId) return
   try {
-    const r = await fetch(`/api/projects/${projects.currentId}/file?path=deliverables/attack-graph.svg`, { headers: { Authorization: 'Bearer ' + session.token } })
+    const base = `/api/projects/${projects.currentId}`
+    const fl = await fetch(`${base}/files?dirs=deliverables`, { headers: { Authorization: 'Bearer ' + session.token } })
+    if (!fl.ok) return
+    const files = await fl.json()
+    if (!(files || []).some(f => f.path === 'deliverables/attack-graph.svg')) return
+    const r = await fetch(`${base}/file?path=${encodeURIComponent('deliverables/attack-graph.svg')}`, { headers: { Authorization: 'Bearer ' + session.token } })
     if (!r.ok) return
     const j = await r.json()
     const svg = j.content || ''

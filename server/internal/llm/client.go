@@ -29,7 +29,7 @@ type Message struct {
 	ToolCalls        []ToolCall      `json:"tool_calls,omitempty"`
 	ToolCallID       string          `json:"tool_call_id,omitempty"`
 	ReasoningContent string          `json:"reasoning_content,omitempty"` // DeepSeek 思维链：回传 API 合约必需（400: must be passed back）
-	ThinkingBlocks  []ThinkingBlock `json:"thinking_blocks,omitempty"`   // Anthropic 扩展思维块：带签名回传合约必需
+	ThinkingBlocks   []ThinkingBlock `json:"thinking_blocks,omitempty"`   // Anthropic 扩展思维块：带签名回传合约必需
 }
 
 // ThinkingBlock Anthropic 扩展思维块（thinking / redacted_thinking）。
@@ -67,9 +67,9 @@ func toWireOpenAI(msgs []Message) []wireMessage {
 	out := make([]wireMessage, 0, len(msgs))
 	for _, m := range msgs {
 		w := wireMessage{Role: m.Role, Content: m.Content, ToolCallID: m.ToolCallID}
-	if m.ReasoningContent != "" {
-		w.ReasoningContent = m.ReasoningContent // DeepSeek reasoner 合约：历史 assistant 消息必须带回 reasoning_content
-	}
+		if m.ReasoningContent != "" {
+			w.ReasoningContent = m.ReasoningContent // DeepSeek reasoner 合约：历史 assistant 消息必须带回 reasoning_content
+		}
 		if m.Role == "assistant" && m.Content == "" && len(m.ToolCalls) > 0 {
 			w.Content = "" // 纯工具调用轮次保留空 content
 		}
@@ -252,7 +252,8 @@ type wireTool struct {
 type wireResp struct {
 	Model   string `json:"model"` // 网关实际服务的模型标识（v6.0.1 P7 漂移检测数据源）
 	Choices []struct {
-		Message wireMessage `json:"message"`
+		Message      wireMessage `json:"message"`
+		FinishReason string      `json:"finish_reason"` // v8.2.0 E5：length 截断诊断
 	} `json:"choices"`
 	Usage wireUsage `json:"usage"`
 	Error *struct {
@@ -263,9 +264,9 @@ type wireResp struct {
 // wireUsage v7.5.0（A4）：OpenAI 兼容协议的 usage 线上格式——
 // prompt_tokens_details.cached_tokens（前缀缓存命中量）此前被直接丢弃，缓存收益不可测。
 type wireUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
+	PromptTokens        int `json:"prompt_tokens"`
+	CompletionTokens    int `json:"completion_tokens"`
+	TotalTokens         int `json:"total_tokens"`
 	PromptTokensDetails *struct {
 		CachedTokens int `json:"cached_tokens"`
 	} `json:"prompt_tokens_details,omitempty"`
@@ -289,6 +290,7 @@ func (w wireUsage) toUsage() Usage {
 //     复用调用方 context，单次请求无请求级预算，网关静默时 goroutine 依赖 Client.Timeout
 //     兜底（原 900s 硬编码，实证冻结主循环 15 分钟）；
 //  2. 退避时长/次数参数化（retrySpec）并加 ±20% 抖动，防多项目同时超时后雷群同步重试。
+//
 // 语义不变：retryable 仅网络/5xx/429/超时类，真失败（4xx 参数错误）首轮即返；
 // 调用方取消（ctx.Err() != nil）立即退出，不再发起后续尝试。
 func withRetry(ctx context.Context, spec retrySpec, fn func(attemptCtx context.Context) (Message, Usage, error)) (Message, Usage, error) {
@@ -329,6 +331,13 @@ func waitBackoff(ctx context.Context, d time.Duration) error {
 
 func retryable(err error) bool {
 	s := err.Error()
+	// v8.3.1 F1（监控某 tokens 耗尽项目实证 P1）：确定性空回复 fail-fast——
+	// 「思考耗尽预算」/「finish_reason=length 截断且无正文」是参数不足的确定性错误，
+	// 参数不变重试必然复现（实测 aux 调用 5×120s 重试风暴烧 6-10min 且流水线卡死）。
+	// 须先于「空回复」瞬时口径判断（错误文本含"空回复"子串）。
+	if strings.Contains(s, "思考耗尽预算") || strings.Contains(s, "finish_reason=length") {
+		return false
+	}
 	// 响应解析失败/空回复：网关截断或空响应属瞬时故障，重试换一次完整响应（实测 S5 曾因此整阶段中断）
 	if strings.Contains(s, "响应解析失败") || strings.Contains(s, "空回复") {
 		return true
@@ -404,6 +413,11 @@ func (c *openaiCompat) chatOnce(ctx context.Context, body []byte) (Message, Usag
 	//（带 completion tokens 诊断），withRetry 自动重试仍败则调用方按各自 fail-open 路径留痕。
 	if msg.Content == "" && len(msg.ToolCalls) == 0 && msg.ReasoningContent != "" {
 		return Message{}, u, fmt.Errorf("LLM 空回复（思考耗尽预算：completion=%d tokens 全部用于 reasoning，正文为空）——上调 aux_max_tokens 或关闭思考模式", u.CompletionTokens)
+	}
+	// v8.2.0 E5（三视角审计·工程 B3）：finish_reason=length 且空正文——旧实现未解析
+	// finish_reason，截断无诊断烧轮次
+	if wr.Choices[0].FinishReason == "length" && msg.Content == "" && len(msg.ToolCalls) == 0 {
+		return Message{}, u, fmt.Errorf("LLM 空回复（finish_reason=length：max_tokens 截断且无正文，completion=%d）——上调 max_tokens", u.CompletionTokens)
 	}
 	return msg, u, nil
 }

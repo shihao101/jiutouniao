@@ -28,7 +28,7 @@ tags: "工具,M6,通道,挑战型waf,封闭站,先probe后batch,s2,s4"
 | channel-snapshot.py | 挑战态提取/复放（IP+UA+cookie 三维绑定） | 挑战型目标适配通道本体，始终可用 |
 | channel-heartbeat.py | 通道心跳（K5） | 同上 |
 | browser_login.py / browser_oracle.py | 合规登录/凭据预言机 | JS 挑战/验证码面主通道 |
-| exit-pool.py / browser-farm.py | 出口池/指纹池化 | 配置驱动，标准件零代理资源 |
+| exit-pool.py / browser-farm.py（tools-extra，v4.8 指纹池化 CLI） | 出口池/指纹池化 | 配置驱动，标准件零代理资源 |
 
 ## 三、内网/AD 工具链（S5/S6 消费，进入条件=已获立足点）
 

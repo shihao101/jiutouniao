@@ -417,9 +417,9 @@ func TestV650LifecycleHandoverChain(t *testing.T) {
 
 	// ── 第 1 段：S4 收口态——V3 两清单（各目标一条）+ browser-auth 移交发现 + S4 摘要
 	p.StageStates = map[string]*store.StageState{"s4": {Status: "done",
-		Summary:  "[测试范围] a/b 两目标 → [关键结果] 各 1 条待利用",
-		V3Ready:  []string{"sqlmap 四件套批量提取 a.example.com", "sqlmap 四件套批量提取 b.example.com"},
-		V3L2:     []string{"AP-100 已批 nmap 深扫（双目标）未投递"}}}
+		Summary: "[测试范围] a/b 两目标 → [关键结果] 各 1 条待利用",
+		V3Ready: []string{"sqlmap 四件套批量提取 a.example.com", "sqlmap 四件套批量提取 b.example.com"},
+		V3L2:    []string{"AP-100 已批 nmap 深扫（双目标）未投递"}}}
 	_ = o.store.SaveProject(p)
 	_, _ = o.store.AddFinding(&store.Finding{ProjectID: p.ID, Stage: "s4",
 		Title: "登录面 JS 加密受阻移交浏览器通道 a.example.com", Detail: "browser-auth 路线",

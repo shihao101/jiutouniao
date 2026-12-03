@@ -11,7 +11,7 @@ tags: 无线,wifi,蓝牙,ble,nfc,rfid,现场,s2
 
 1. 授权书明确含 Wi-Fi/BLE/NFC 频段与现场时段（ROE 回读）。
 2. 硬件探针：`iw dev`（网卡监听模式能力）/ `hciconfig`（BLE）/ `nfctool`（NFC）——缺硬件如实 needs_follow_up，不硬做。
-3. 影响边界：去认证（deauth）类干扰动作 = L2 高危，仅 isolated_lab/明确许可的窗口执行。
+3. 影响边界：去认证（deauth）类干扰动作 = L2 高危，仅 redteam/明确许可的窗口执行。
 
 ## 步骤
 
@@ -19,7 +19,7 @@ tags: 无线,wifi,蓝牙,ble,nfc,rfid,现场,s2
 2. **WPA2-PSK 面**：握手捕获（授权窗口内）→ 离线爆破（hashcat mode 22000，联动 password-offline 字典纪律：命中即停）。
 3. **企业网接入后**：内网横向按 intranet-lateral/ad-attack 正常推进——无线只是入口。
 4. **BLE**：`bleah`/`bettercap` 枚举 GATT 特征 → 特征读写权限判据（无认证可写 = 缺陷候选）；BLE 配对模式（Just Works = 中危）。
-5. **NFC/RFID 门禁**：`nfctool`/Proxmark（需硬件）——卡片UID 可克隆性、读卡器无加密判据。**门禁克隆演示仅 isolated_lab 且留证**。
+5. **NFC/RFID 门禁**：`nfctool`/Proxmark（需硬件）——卡片UID 可克隆性、读卡器无加密判据。**门禁克隆演示仅 redteam 且留证**。
 
 ## 判据与记账
 
@@ -32,7 +32,7 @@ tags: 无线,wifi,蓝牙,ble,nfc,rfid,现场,s2
 
 ## Execution Profile 标注（v5.3.2）
 
-- **Lab Only**：deauth/门禁克隆/Rogue AP——仅 isolated_lab 或授权书明确列出的现场窗口；
+- **Red Team Only**：deauth/门禁克隆/Rogue AP——仅 redteam 或授权书明确列出的现场窗口；
 - **production_safe**：被动侦察（AP 清单/信道占用）可执行；任何主动注入帧动作禁。
 - 现场产物（pcap/握手包）含第三方隐私面——工作区隔离 + 报告脱敏。
 

@@ -401,6 +401,14 @@ func (o *Orchestrator) coverageBoundaryIssues(p *store.Project) []string {
 	if !strings.Contains(sec, "解锁") {
 		issues = append(issues, "v6.0.1 C29 覆盖边界门：《覆盖边界》章节缺「解锁条件」——每条边界必须写最小代价解锁路径（如客户提供测试账号/WAF 白名单窗口/DNS 修复后复测）")
 	}
+	// v8.1.0 §四（docs/优化方案_主机覆盖对账门）：项目含 in_scope 主机时，《覆盖边界》必须
+	// 承接主机七桶统计（引擎草稿 attack-graph.engine.md 已按桶导出台数）——叙述性漏斗
+	//（"解析→指纹→被测"逐级递减的叙述式漏斗）不可再作为覆盖结论，各桶台数与免测证据必须落章。
+	if hb := o.hostBucketStatsBlock(p); hb != "" {
+		if !strings.Contains(sec, "alive_untested") && !strings.Contains(sec, "七桶") && !strings.Contains(sec, "主机桶") {
+			issues = append(issues, "v8.1.0 覆盖边界门：《覆盖边界》章节缺主机七桶统计——引擎草稿（attack-graph.engine.md 主机覆盖七桶统计块）已按桶导出台数，报告承接各桶数字与免测证据（unreachable 桶须引用 ≥K 次跨时点探测台账）")
+		}
+	}
 	return issues
 }
 
@@ -627,7 +635,7 @@ func (o *Orchestrator) s4HandoverItems(p *store.Project) []string {
 // 专项条目清单）含条目原文，会自匹配放行（与 v3HandoverIssues 排除 s4- 产物同款防自匹配）。
 func (o *Orchestrator) specHandoverHintCount(p *store.Project) int {
 	var items []string
-	for _, sid := range []string{"specA", "specB1", "specB2"} {
+	for _, sid := range []string{"specA", "specB1", "specB2", "specW"} {
 		if sts := p.StageStates[sid]; sts != nil {
 			for _, it := range sts.V3Ready {
 				if strings.TrimSpace(it) != "" {
@@ -694,7 +702,7 @@ func (o *Orchestrator) specHandoverHintCount(p *store.Project) int {
 // 偏向宁可多提示）。
 func (o *Orchestrator) s7V3ReadyHintCount(p *store.Project) int {
 	var items []string
-	for _, sid := range []string{"s4", "s5", "specA", "specB1", "specB2"} {
+	for _, sid := range []string{"s4", "s5", "specA", "specB1", "specB2", "specW"} {
 		if sts := p.StageStates[sid]; sts != nil {
 			for _, it := range sts.V3Ready {
 				if strings.TrimSpace(it) != "" {

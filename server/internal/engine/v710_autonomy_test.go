@@ -77,6 +77,9 @@ func TestV710LoopbackDynamicCap(t *testing.T) {
 // ② propose 规则集：证据核存/无效 kind/depth 硬顶/chain_plan profile 预检/升维提示。
 func TestV710ProposeRules(t *testing.T) {
 	o, st := v710Orchestrator(t)
+	// v8.3.0 A5：stable 默认后本测试验证 trimmed 回退口径仍隐藏提议工具
+	trimmed := "trimmed"
+	o.cfg.Engine.ToolMaskMode = trimmed
 	p := v710Project(st, "P-V710-PR")
 
 	// 证据缺失 → NO_EVIDENCE
@@ -174,11 +177,11 @@ func TestV710EngineApprovalTier(t *testing.T) {
 	if _, err := ap.Request(ctx, p.ID, "s4", "植入内存马验证解析可达", "L2"); err == nil {
 		t.Fatalf("engine 档驻留语义应硬拒")
 	}
-	// isolated_lab 项目：非存在性证明的完整 PoC 步骤放行
-	p2 := &store.Project{ROEAcknowledgedAt: "2026-11-24T00:00:00Z", ID: "P-V710-LAB", Target: "https://lab.example.com", ExecutionProfile: "isolated_lab"}
+	// redteam 项目：非存在性证明的完整 PoC 步骤放行
+	p2 := &store.Project{ROEAcknowledgedAt: "2026-11-24T00:00:00Z", ID: "P-V710-LAB", Target: "https://lab.example.com", ExecutionProfile: "redteam"}
 	_ = st.SaveProject(p2)
 	if d, err := ap.Request(ctx, p2.ID, "s5", "执行完整 PoC 链第二环验证反序列化 gadget", "L2"); err != nil || d != "auto-approved" {
-		t.Fatalf("isolated_lab 下 L2 完整链应放行: %s %v", d, err)
+		t.Fatalf("redteam 下 L2 完整链应放行: %s %v", d, err)
 	}
 	// manual 项目显式覆盖 engine 默认（确定性断言：策略解析层，不启阻塞协程——
 	// 阻塞路径的人工批准/拒绝/超时由 TestApproveFlow/TestApprovalWaitTimeout 以 manual 锁定）

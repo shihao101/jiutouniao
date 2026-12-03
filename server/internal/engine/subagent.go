@@ -22,6 +22,7 @@ import (
 	"jiutouniao/internal/config"
 	"jiutouniao/internal/llm"
 	"jiutouniao/internal/store"
+	"jiutouniao/internal/tools"
 )
 
 // SubAgentRun 一次子代理运行的档案。
@@ -61,6 +62,9 @@ var subAgentTools = map[string]bool{
 	//（待验证/未定性线索由最贴近的一线即时入账本，防简报遗漏；bbolt 事务串行化，
 	// 与 record_finding 同级风险面，不改流程状态、不触发审批）。
 	"record_vt": true, "update_vt": true, "record_candidate": true, "update_candidate": true,
+	// v8.9.0（方案 §5.1）：身份台账登记/流转进子代理工具面——并行扇出场景身份状态变化
+	// 由最贴近的一线即时留痕（与 record_vt 同级风险面，bbolt 事务串行化）。
+	"record_identity": true, "update_identity": true,
 	// v6.5.0（S5-⑧）：逐目标隔离批量通道进子代理工具面——多目标 S5 扇出单元做同构批量
 	// 利用/验证（同一 PoC/探针跨目标投递）不再退化为逐目标 run_command（轮次按目标数
 	// 线性折损）；与 run_command 同级风险面，审批与模板/实例风险一致性由引擎执行时统一强制。
@@ -104,6 +108,17 @@ func clampSubagentRounds(rounds, def int) int {
 
 // spawnSubAgent 派发一个子代理（异步启动，立即返回 job id）。
 func (o *Orchestrator) spawnSubAgent(ctx context.Context, p *store.Project, stageID, objective string, rounds int) (string, error) {
+	// v8.8.0（方案 §12.3 ⑤/§14.1 P0-04/§4.3 项目状态机）：停止/暂停信号传播到所有执行通道
+	// ——KILLED（熔断后不接受新动作）与 PAUSED（允许行为只有只读查看与调整计划）均拒绝派发
+	// 子代理（自主执行通道）。Kill 已级联终止在途子代理；finishRun 收尾同步回收，防残留。
+	if p.Status == "killed" || p.Status == "paused" {
+		o.log(p, stageID, "⛔ 子代理派发被拒绝：项目处于 "+p.Status+" 状态（停止/暂停信号传播到所有执行通道）")
+		_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+			Type: "command", Input: "spawn_subagent " + truncateText(objective, 120),
+			Output: "项目状态 " + p.Status + "：不接受新子代理派发",
+			Risk:   tools.Forbidden, ApprovedBy: "kill-switch-gate"})
+		return "", fmt.Errorf("项目 %s 状态不接受子代理派发（暂停/熔断后自主执行通道关闭；人工恢复请显式继续项目）", p.Status)
+	}
 	if o.cfg.Engine.MaxSubagents <= 0 {
 		return "", fmt.Errorf("并行扇出未启用（engine.max_subagents=0）")
 	}
@@ -132,8 +147,11 @@ func (o *Orchestrator) spawnSubAgent(ctx context.Context, p *store.Project, stag
 	if _, rerr := crand.Read(rb[:]); rerr == nil {
 		id = fmt.Sprintf("%s-%x", id, rb)
 	}
+	// v8.2.0 S6（三视角审计·实战 D-2）：objective 上限 300→2000；仍超限时回执显式标注
+	// ——扇出判据残缺不得静默（主头此前收到的成功回执无任何截断提示）。
+	objTruncated := len([]rune(objective)) > 2000
 	run := &SubAgentRun{ID: id, ProjectID: p.ID, Stage: stageID,
-		Objective: truncateText(objective, 300), Rounds: rounds,
+		Objective: truncateText(objective, 2000), Rounds: rounds,
 		Status: "running", StartedAt: time.Now()}
 	runCtx, cancel := context.WithCancel(ctx)
 	run.cancel = cancel
@@ -143,9 +161,16 @@ func (o *Orchestrator) spawnSubAgent(ctx context.Context, p *store.Project, stag
 	o.subRuns[p.ID][id] = run
 	o.subMu.Unlock()
 
-	go o.runSubAgent(runCtx, p, run)
+	go func() {
+		defer o.recoverEnginePanic(p, run.Stage, "runSubAgent") // v8.2.0 E7
+		o.runSubAgent(runCtx, p, run)
+	}()
 	o.log(p, stageID, fmt.Sprintf("🧩 子代理 %s 已派发（预算 %d 轮）：%s", id, rounds, truncateText(objective, 120)))
-	return fmt.Sprintf("子代理已启动 id=%s（并发预算 %d 轮）。继续派发其他独立单元或做主头工作，稍后用 poll_subagents 收结果；收口前必须确认全部子代理已结束。", id, rounds), nil
+	msg := fmt.Sprintf("子代理已启动 id=%s（并发预算 %d 轮）。继续派发其他独立单元或做主头工作，稍后用 poll_subagents 收结果；收口前必须确认全部子代理已结束。", id, rounds)
+	if objTruncated {
+		msg += "\n⚠ objective 超长已截断至 2000 字——派发判据可能残缺：请拆分为多个子代理，或把完整判据写入工作区文件后只派发「目标摘要+文件路径」。"
+	}
+	return msg, nil
 }
 
 // runSubAgent 子代理执行循环（独立消息链，复用主头 dispatch——审批/留证/限流全部同权）。
@@ -205,7 +230,9 @@ func (o *Orchestrator) runSubAgent(ctx context.Context, p *store.Project, run *S
 	replayOn := config.FlagOrDefault(o.cfg.Engine.ReplayIntercept, true)
 	for i := 0; i < run.Rounds; i++ {
 		if ctx.Err() != nil {
-			run.Status = "killed"
+			o.subMu.Lock()
+			run.Status = "killed" // v8.2.0 E4：早退终态写收敛进锁（poll/kill 并发读）
+			o.subMu.Unlock()
 			return
 		}
 		// v5.9.0（方案 P1-4）：子代理与主代理统一预算——每轮前查项目 token 上限，
@@ -216,8 +243,10 @@ func (o *Orchestrator) runSubAgent(ctx context.Context, p *store.Project, run *S
 			tokBudget = int64(o.cfg.MaxProjectTokens)
 		}
 		if tokBudget > 0 && o.projectTokens(p.ID) >= tokBudget {
-			run.Status = "killed"
+			o.subMu.Lock()
+			run.Status = "killed" // v8.2.0 E4：早退终态写收敛进锁
 			run.Summary = "项目 token 预算耗尽（与主代理统一熔断口径）"
+			o.subMu.Unlock()
 			o.log(p, run.Stage, fmt.Sprintf("🧩 子代理 %s 因项目预算耗尽终止", run.ID))
 			return
 		}
@@ -246,7 +275,9 @@ func (o *Orchestrator) runSubAgent(ctx context.Context, p *store.Project, run *S
 		var usage llm.Usage
 		var err error
 		for attempt := 1; attempt <= subAgentLLMRetries; attempt++ {
-			run.Attempts++ // 累计尝试次数（跨轮累计，poll 可观测）
+			o.subMu.Lock()
+			run.Attempts++ // 累计尝试次数（跨轮累计，poll 可观测；v8.2.0 E4 收敛进锁）
+			o.subMu.Unlock()
 			resp, usage, err = cli.Chat(ctx, model, msgs, tools, o.cfg.LLM.Temperature, o.cfg.LLM.MaxTokens)
 			if err == nil {
 				break
@@ -263,21 +294,25 @@ func (o *Orchestrator) runSubAgent(ctx context.Context, p *store.Project, run *S
 			}
 		}
 		if err != nil {
+			o.subMu.Lock() // v8.2.0 E4：早退终态写收敛进锁
 			if ctx.Err() != nil {
 				run.Status = "killed"
 			} else {
 				run.Status = "failed"
 				run.Summary = fmt.Sprintf("LLM 调用失败（重试 %d 次后放弃）: %s", subAgentLLMRetries, truncateText(err.Error(), 200))
 			}
+			o.subMu.Unlock()
 			return
 		}
 		o.accountUsageC(p, run.Stage, usage, usageCtx{kind: "subagent", msgs: msgs, tools: tools, resp: &resp}) // v7.5.0（A3/A4）
 		if len(resp.ToolCalls) == 0 {
 			// 纯文本 = 结果简报，子代理收工
+			o.subMu.Lock() // v8.2.0 E4：简报写收敛进锁
 			run.Summary = truncateText(strings.TrimSpace(resp.Content), 2000)
 			if run.Summary == "" {
 				run.Summary = "（子代理未产出简报）"
 			}
+			o.subMu.Unlock()
 			return
 		}
 		msgs = append(msgs, resp)
@@ -287,7 +322,7 @@ func (o *Orchestrator) runSubAgent(ctx context.Context, p *store.Project, run *S
 			if replayOn {
 				if text, hit := subMon.replayCheck(tc.Name, tc.Arguments); hit {
 					o.log(p, run.Stage, fmt.Sprintf("🧩 子代理 %s 重复调用拦截回放：%s", run.ID, tc.Name))
-					msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: tc.ID, Content: text})
+					msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: tc.ID, Content: o.wrapResult(tc.Name, text)})
 					continue
 				}
 			}
@@ -296,7 +331,7 @@ func (o *Orchestrator) runSubAgent(ctx context.Context, p *store.Project, run *S
 			if replayOn {
 				subMon.replayRecord(tc.Name, tc.Arguments, result)
 			}
-			msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
+			msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: tc.ID, Content: o.wrapResult(tc.Name, result)})
 		}
 		// v7.5.0（E1）：子代理混合压缩与主链同权（摘要器共用 aux+LRU；开关关闭时零调用）
 		if hybrid := compactHybrid(msgs, o.cfg.Engine.ContextKeepRecent, o.compactionSummarizer(p, run.Stage)); hybrid != "" {

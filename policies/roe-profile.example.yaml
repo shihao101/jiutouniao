@@ -2,14 +2,14 @@
 # ── 三层语义（server/internal/engine/orchestrator.go effectiveWritePolicy/expansionMode）──
 #   第 1 层（本文件，最高）：部署 owner 显式配置 roe_profile_path 后全项目生效——⚠ 混合生产/靶场
 #       部署慎用 full：会波及 production_safe 项目；
-#   第 2 层（默认生效，零配置）：按项目执行档自动派生——isolated_lab → write_policy=full +
+#   第 2 层（默认生效，零配置）：按项目执行档自动派生——redteam → write_policy=full +
 #       expansion=auto-with-approval；production_safe → existence-proof + deny；
 #   第 3 层（兜底）：未知/非法值一律回 existence-proof + deny（fail-closed）。
 # ── 启用方式：config.json → engine.roe_profile_path 设为 "policies/roe-profile.yaml"
 #    （把本文件复制为该路径后按部署环境修改），重启生效；非法 YAML 启动即失败（fail-fast）。
 # ── schema：server/internal/engine/roe.go roeLeafSchema（必填六节 profile/write_policy/scope/
 #    waf_policy/identity/outbound；值正则校验，非法即启动失败）。
-profile: isolated_lab
+profile: redteam
 
 write_policy: full            # full=写操作允许（仍受清理铁律与取证纪律约束）；引擎写门按此放行
 

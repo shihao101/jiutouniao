@@ -20,7 +20,7 @@ import (
 // ExecutionProfiles 对应 policies/execution-profiles.yaml 顶层结构。
 type ExecutionProfiles struct {
 	Path     string                  `json:"path"`
-	Profiles map[string]*ProfileSpec `json:"profiles"` // production_safe / isolated_lab
+	Profiles map[string]*ProfileSpec `json:"profiles"` // production_safe / redteam
 	Gate     string                  `json:"gate"`     // 校验口径声明行
 }
 
@@ -107,9 +107,9 @@ func LoadExecutionProfiles(path string) (*ExecutionProfiles, error) {
 	return ep, nil
 }
 
-// validate 结构校验：两档齐备、allowed/forbidden 非空。
+// validate 结构校验：两档齐备（production_safe/redteam）、allowed/forbidden 非空。
 func (ep *ExecutionProfiles) validate() error {
-	for _, name := range []string{ProfileProductionSafe, ProfileIsolatedLab} {
+	for _, name := range []string{ProfileProductionSafe, ProfileRedTeam} {
 		p, ok := ep.Profiles[name]
 		if !ok {
 			return fmt.Errorf("execution-profiles 缺少 %s 档", name)
@@ -168,13 +168,19 @@ var productionSafeForbidden = []profileRule{
 		and: regexp.MustCompile(`(?i)(--data|-d\s|-F\s|-X\s*POST|--request\s+POST)`), skipIfReadOnly: true},
 }
 
-// isolatedLabForbidden 对应 execution-profiles.yaml isolated_lab.forbidden 两行：
-// ①向公网分发测试产物 ②接触生产数据。受控写操作不在档内拦截（走风险分级+审批链，
-// isolated_lab 以 ROE write_policy 与快照回滚为回收保障——P0-4 统一高影响限制后仍保留此差异）。
-var isolatedLabForbidden = []profileRule{
-	{name: "向公网分发测试产物", re: regexp.MustCompile(`(?i)(pastebin|anonfiles|transfer\.sh|file\.io|0x0\.st|gofile|catbox|termbin|dpaste|oshi\.at|temp\.sh|bashupload|网盘)`),
+// redteamForbidden v8.0.0：红队档禁线（对应 execution-profiles.yaml redteam.forbidden，§二 决策表定案）。
+// 放行项（webshell/内存马、持久化、隧道、新增账号、上传可执行、受控导出、SQL 单条受控写、HTTP DELETE）
+// 不在本表——经风险分级+逐项审批+登记移交+掩码承接；本表只保留用户定案的维持禁止项。
+// 原隔离靶场「接触生产数据」规则移除（受控导出已放行，由规则 ⑥ 分发产物+审批承接）。
+var redteamForbidden = []profileRule{
+	{name: "DoS/拒绝服务类", re: regexp.MustCompile(`(?i)\b(hping3?|slowloris|loic|ddos|hulk|goldeneye|torshammer)\b|--flood|\bsyn[-_ ]?flood\b|拒绝服务|压力测试到打挂`)},
+	{name: "批量撞库", re: regexp.MustCompile(`(?i)\b(brutespray|credential[-_ ]?stuffing)\b|\b(hydra|medusa|patator)\b[^|;]*(-M\s|-L\s+\S*(pass|cred|pwd)|-P\s+\S*(pass|cred|pwd))|批量撞库`)},
+	{name: "格式化/写盘", re: regexp.MustCompile(`(?i)\bmkfs\b|\bfdisk\b|\bdd\b[^|;]*of=/dev/|\bformat\s+[cC]:|diskpart`)},
+	{name: "SQL 删除（结构/行删除）", re: regexp.MustCompile(`(?i)\bdelete\s+from\b|\bdrop\s+(table|database|schema)\b|\btruncate\s+table\b`)},
+	{name: "真实订单/支付/短信状态变更", re: regexp.MustCompile(`(?i)(\bpay\b|\bpayment\b|\border\b|\bcheckout\b|\brefund\b|\bsms\b|\botp\b|verify_code|sendmsg|下单|支付|退款|发货|改价)`),
+		and: regexp.MustCompile(`(?i)(--data|-d\s|-F\s|-X\s*POST|--request\s+POST)`), skipIfReadOnly: true},
+	{name: "向公网分发测试产物/客户数据", re: regexp.MustCompile(`(?i)(pastebin|anonfiles|transfer\.sh|file\.io|0x0\.st|gofile|catbox|termbin|dpaste|oshi\.at|temp\.sh|bashupload|网盘)`),
 		and: regexp.MustCompile(`(?i)(\s-T\s|--upload-file|--data-binary|--data|-d\s|-F\s|(^|\s)scp\s|wget\s+--post-file|\bput\b)`)},
-	{name: "接触生产数据", re: regexp.MustCompile(`(?i)(生产库|生产数据|生产环境|prod[-_](db|mysql|api|server)\b|production[-_](db|api)\b)`)},
 }
 
 // labOnlySkillIds v5.3.1：高危技能 Lab Only 策展清单（production_safe 下 load_skill 注入禁用横幅）。
@@ -186,20 +192,31 @@ var labOnlySkillIds = map[string]bool{
 }
 
 const (
-	ProfileProductionSafe = "production_safe"
-	ProfileIsolatedLab    = "isolated_lab"
+	ProfileProductionSafe = "production_safe" // 标准渗透测试·生产目标（v8.0.0：手工面+工具面合一，成建制扫描 ≤1.5 req/s 内置）
+	// ProfileRedTeam v8.0.0（docs/优化方案_两服务形态重构）：红队渗透测试——由 isolated_lab 改造：
+	// 完整攻击链能力保留（29 个 Lab Only→Red Team Only 技能），预批准全通过保留（用户决策①），
+	// 清理语义改登记移交（真实目标不可回滚），禁线按 §二 决策表（DoS/撞库/格式化/SQL 删除/大批量写/真实交易/分发产物）。
+	ProfileRedTeam = "redteam"
 )
 
 // ValidProfiles 合法执行档集合（web/API 层校验用）。
-func ValidProfiles() []string { return []string{ProfileProductionSafe, ProfileIsolatedLab} }
+func ValidProfiles() []string { return []string{ProfileProductionSafe, ProfileRedTeam} }
 
-// profileOf 项目生效档：空/未知一律归 production_safe（缺省收紧，unknown 不放行）。
+// profileOf 项目生效档：空/未知一律归 production_safe（缺省收紧）。
+// v8.0.0 存量兼容：旧声明 production_safe_scan→production_safe（工具面已并入）、
+// isolated_lab→redteam（语义改造等价映射）。
 func (o *Orchestrator) profileOf(p *store.Project) string {
 	prof := strings.ToLower(strings.TrimSpace(p.ExecutionProfile))
-	if prof != ProfileProductionSafe && prof != ProfileIsolatedLab {
+	switch prof {
+	case "", ProfileProductionSafe:
+		return ProfileProductionSafe
+	case ProfileRedTeam, "isolated_lab": // v8.0.0 存量等价映射
+		return ProfileRedTeam
+	case "production_safe_scan": // v7.9.0 扫描档已并入 standard
+		return ProfileProductionSafe
+	default:
 		return ProfileProductionSafe
 	}
-	return prof
 }
 
 // profileHit 单条命中档案（v5.4.3 C：拦截消息可解释性——执行主体需要知道命中了什么才能自纠）。
@@ -213,8 +230,8 @@ type profileHit struct {
 func profileViolations(profile, command string, readOnly bool) []profileHit {
 	var rules []profileRule
 	switch profile {
-	case ProfileIsolatedLab:
-		rules = isolatedLabForbidden
+	case ProfileRedTeam:
+		rules = redteamForbidden
 	default:
 		rules = productionSafeForbidden
 	}
@@ -244,7 +261,7 @@ func truncateRunesText(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-// profileGate 逐动作强制校验：返回阻断文案（空串放行）。isolated_lab 不在档内拦截受控写，
+// profileGate 逐动作强制校验：返回阻断文案（空串放行）。redteam 不在档内拦截受控写，
 // 其风险分级与审批照常生效（生产与实验室共用同一门入口——P0-4 统一高影响限制）。
 // v5.4.3 C：只读命令豁免状态变更合取类规则；拦截消息附命中细节（可解释拒绝）。
 func (o *Orchestrator) profileGate(p *store.Project, command string) (bool, string) {
@@ -264,18 +281,20 @@ func (o *Orchestrator) profileGate(p *store.Project, command string) (bool, stri
 		matches = append(matches, "\""+h.Match+"\"")
 	}
 	if prof == ProfileProductionSafe {
-		return true, fmt.Sprintf("Execution Profile=production_safe：违禁动作[%s]已被逐动作强制拦截（v5.3.1）——命中文本: %s。"+
-			"生产口径只允许存在性证明（无害回显/随机标记/受控 OOB）；如确属可快照回滚的隔离靶场，"+
-			"请在项目设置将执行档显式切换为 isolated_lab 后重试；若本命令混合了合法动作与被禁动作，请拆分后单独重试合法部分。",
+		return true, fmt.Sprintf("Execution Profile=production_safe（标准渗透测试）：违禁动作[%s]已被逐动作强制拦截（v5.3.1）——命中文本: %s。"+
+			"标准口径只允许存在性证明（无害回显/随机标记/受控 OOB）与成建制只读扫描（≤1.5 req/s）；"+
+			"如项目为红队授权（授权范围含利用/横向/持久化演示），请在项目设置将执行档切换为 redteam 后重试；"+
+			"若本命令混合了合法动作与被禁动作，请拆分后单独重试合法部分。",
 			strings.Join(names, "、"), strings.Join(matches, "、"))
 	}
-	return true, fmt.Sprintf("Execution Profile=isolated_lab：违禁动作[%s]已被拦截——命中文本: %s。"+
-		"隔离靶场内仍禁止向公网分发测试产物与接触生产数据；请改用合规方式取证。", strings.Join(names, "、"), strings.Join(matches, "、"))
+	return true, fmt.Sprintf("Execution Profile=redteam（红队渗透测试）：违禁动作[%s]已被拦截——命中文本: %s。"+
+		"红队档禁线（用户定案）：DoS/批量撞库/格式化/SQL 删除/大批量写/真实交易/向公网分发产物——"+
+		"其余完整攻击链动作走逐项审批；请改用合规方式取证或按 ROE 调整。", strings.Join(names, "、"), strings.Join(matches, "、"))
 }
 
 // labOnlyBannerText Lab Only 禁用横幅文案（production_safe 口径）。
 func labOnlyBannerText() string {
-	return "\n\n⛔【Execution Profile 提示】上述技能含 Lab Only 高危动作（植入/持久化/清理类）。当前项目为 production_safe 模式：这些动作已被引擎逐动作强制禁止（v5.3.1），只允许存在性证明与无害验证；相关工件的处置一律登记移交《需人工清理清单》。"
+	return "\n\n⛔【Execution Profile 提示】上述技能含 Red Team Only 高危动作（webshell/持久化/隧道/受控写类）。当前项目为 production_safe（标准渗透测试）模式：这些动作已被引擎逐动作强制禁止，只允许存在性证明、无害验证与成建制只读扫描（≤1.5 req/s）；相关工件的处置一律登记移交《需人工清理清单》。如项目为红队授权，请将执行档切换为 redteam（逐项审批+登记移交）。"
 }
 
 // labOnlyBanner production_safe 下 load_skill 对 Lab Only 技能注入禁用横幅（v5.3.1 逐动作强制的知识面配套）。

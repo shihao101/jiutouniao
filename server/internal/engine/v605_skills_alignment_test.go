@@ -37,11 +37,11 @@ func TestV605RealSkillsAlignment(t *testing.T) {
 	var m struct {
 		Count  int `json:"count"`
 		Skills []struct {
-			ID         string   `json:"id"`
-			File       string   `json:"file"`
-			StageFit   []string `json:"stage_fit"`
-			DependsOn  []string `json:"depends_on"`
-			HandoffTo  []string `json:"handoff_to"`
+			ID        string   `json:"id"`
+			File      string   `json:"file"`
+			StageFit  []string `json:"stage_fit"`
+			DependsOn []string `json:"depends_on"`
+			HandoffTo []string `json:"handoff_to"`
 		} `json:"skills"`
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {

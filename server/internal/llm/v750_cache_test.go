@@ -1,6 +1,8 @@
 // v7.5.0（B1/A4）llm 层行为测试：
 // ① Anthropic CacheControl=true → system 块数组带 cache_control、末位工具带标记；
-//    false → system 保持 string（严格网关零风险）。
+//
+//	false → system 保持 string（严格网关零风险）。
+//
 // ② OpenAI 兼容路径 prompt_tokens_details.cached_tokens → Usage.CacheReadTokens（A4 分账数据源）。
 package llm
 

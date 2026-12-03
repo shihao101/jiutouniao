@@ -1,0 +1,4 @@
+[
+  {"id": "F-FP1", "title": "nuclei 报 CVE-2024-1234 命中", "severity": "高", "confidence": "确证", "source": "tool_alert", "detail": "扫描器输出匹配签名"},
+  {"id": "F-FP2", "title": "Spring Boot Actuator 版本命中", "severity": "中", "confidence": "确证", "source": "manual_test", "detail": "指纹匹配受影响版本段 2.3.0-2.3.4"}
+]

@@ -56,6 +56,9 @@ func (o *Orchestrator) listWorkspaceFilesSince(projectID, prefix string, since t
 // listWorkspaceFilesFiltered 按过滤器列出工作区文件，按修改时间倒序并截断到最新 cap 条。
 // 返回（截断后列表, 过滤后总数）——总数供 UI 如实展示「共 N · 显示 M」。
 func (o *Orchestrator) listWorkspaceFilesFiltered(projectID string, f wsFilter, since time.Time) ([]wsFile, int, error) {
+	if o.cfg == nil || o.cfg.DataDir == "" {
+		return nil, 0, nil
+	}
 	root := o.workspaceRoot(projectID)
 	dirSet := map[string]bool{}
 	wantRoot := false

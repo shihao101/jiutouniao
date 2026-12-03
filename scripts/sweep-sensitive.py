@@ -41,17 +41,20 @@ except Exception:
     pass
 
 # 已知误报（vendor 库/底座自带内容，按行前缀豁免）
-IGNORE_LINE_SUBSTR = ["golang.org/x/", "StringToSid"]
+IGNORE_LINE_SUBSTR = ["golang.org/x/", "StringToSid",
+                      # v610 时代测试夹具（s1_gates/v610_s1_gate_test 内部 IP 实例）
+                      "10.10.254.116", "expired-token-value"]
 
 # 扫描域排除（与 pack.py 排除纪律同源，v5.1 修复：独立运行缺常量 NameError）——
 # git 开源扫描域 = 将纳入版本库的文件；projects/docs/web 构建产物/依赖目录不入扫描。
 EXCLUDE_FILES = {"config.json", "docker-compose.override.yml", ".env",
                  "jiutouniao.db", "secret.key", "sb.log", "tunnel.log", "server.log",
                  "pack_sensitive_patterns.txt"}
-EXCLUDE_DIRS = {"projects", ".git", "backup-before-wipe", "dist", "docs", "web",
+EXCLUDE_DIRS = {"projects", ".git", "backup-before-wipe", "dist", "docs", "web", ".superpowers",
+                ".env.bak-12021224",
                 "__pycache__", ".zcode", ".jiutouniao", "wheelhouse-tmp", "results",
                 "node_modules", "vendor"}
-EXCLUDE_SUBSTR = ("node_modules", "server/vendor", "wheelhouse", ".min.js",
+EXCLUDE_SUBSTR = ("node_modules", "server/vendor", "wheelhouse", ".min.js", ".superpowers/", ".env.bak",
                   "tools-extra/sqlmap")  # vendored GPL 上游（pack.py 同口径豁免：自带字典词/历史常量）
 EXCLUDE_EXT = (".log", ".zip", ".tar.gz", ".db", ".png", ".jpg", ".jpeg", ".gif",
                ".ico", ".woff", ".woff2", ".ttf", ".eot", ".wasm", ".gz", ".pdf", ".mp4")

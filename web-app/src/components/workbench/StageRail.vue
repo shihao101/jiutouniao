@@ -14,6 +14,10 @@
             <template v-if="st.iterations"> · {{ st.iterations }} 轮</template>
             <template v-if="(st.deliverables || []).length"> · 交付物 {{ st.deliverables.length }}</template>
           </div>
+          <button v-if="canRerun(st) && projects.currentId" class="rerun-btn" :disabled="rerunning === sid"
+                  @click.stop="rerun(sid)" :title="'重跑 ' + (STAGE_NAMES[sid] || sid) + '（暂停/失败/完成阶段可手动重跑续测）'">
+            {{ rerunning === sid ? '…' : '↻ 重跑' }}
+          </button>
         </div>
       </div>
       <div class="panel-sub">项目概要</div>
@@ -30,9 +34,23 @@
 <script setup>
 import { ref } from 'vue'
 import { projects } from '../../stores/projects.js'
+import { api } from '../../api.js'
 import { STAGE_NAMES, STATUS_CN } from '../../labels.js'
 
 const selected = ref('')
+const rerunning = ref('')
+// v8.3.1 P3（前后端契约审计）：恢复 legacy 已有的阶段重跑入口——POST stage/{stage}/run
+// 引擎语义：done/skipped 跳过重跑续推、paused/failed 重跑续测、pending 直接启动。
+const canRerun = st => ['done', 'paused', 'failed', 'pending'].includes(st.status)
+async function rerun(sid) {
+  if (rerunning.value) return
+  rerunning.value = sid
+  try {
+    await api(`/api/projects/${projects.currentId}/stage/${sid}/run`, 'POST')
+    await projects.refresh()
+  } catch (e) { alert(e.message || '重跑失败') }
+  finally { rerunning.value = '' }
+}
 const dotIcon = s => ({ pending: '○', created: '○', running: '◐', done: '●', failed: '✗', killed: '✗', skipped: '⊘' }[s] || '○')
 const dotColor = s => ({ running: 'var(--gold)', done: 'var(--green)', failed: 'var(--red)', killed: 'var(--red)' }[s] || 'var(--muted)')
 </script>
@@ -54,5 +72,7 @@ const dotColor = s => ({ running: 'var(--gold)', done: 'var(--green)', failed: '
 .st-status{font-weight:500}
 .kv{display:flex;justify-content:space-between;gap:6px;padding:3px 6px;color:var(--text2);font-size:11.5px}
 .kv span:first-child{color:var(--muted)}
+.rerun-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:10.5px;padding:2px 7px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text2);cursor:pointer}
+.rerun-btn:hover{color:var(--accent2);border-color:var(--accent2)}
 .kv span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:110px}
 </style>

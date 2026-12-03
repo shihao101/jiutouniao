@@ -66,9 +66,9 @@ objection -g com.target.pkg explore                  # 交互式：android sslpi
 |---|---|---|
 | 设备连接 | `adb devices`（须有 device 行） | 无设备 → 标注"静态轨已完成，动态轨 needs_follow_up" |
 | 模拟器 | `emulator -list-avds`（或第三方模拟器探针） | 缺 → 可申请客户提供测试机 |
-| Frida 服务端 | `adb shell "ls /data/local/tmp/frida-server"` + `frida-ps -U` | 缺 → push 对应架构 frida-server（isolated_lab）；失败降级 objection/无 hook 静态+网络面 |
+| Frida 服务端 | `adb shell "ls /data/local/tmp/frida-server"` + `frida-ps -U` | 缺 → push 对应架构 frida-server（redteam）；失败降级 objection/无 hook 静态+网络面 |
 | 抓包链 | mitmproxy 监听 + 设备代理已配（`adb shell settings get global http_proxy`） | CA 未装（`adb shell "ls /system/etc/security/"` 用户证书面）→ 按版本降级（Android 7+ 用户证书只对 debuggable 应用生效——判据写明） |
-| 备份与 root | `adb backup` 可用性 / `adb shell su -c id` | 不可 root → 剥壳/ Frida gadget 重打包路径（isolated_lab） |
+| 备份与 root | `adb backup` 可用性 / `adb shell su -c id` | 不可 root → 剥壳/ Frida gadget 重打包路径（redteam） |
 
 ### 可复现结果格式（每项动态验证产出）
 

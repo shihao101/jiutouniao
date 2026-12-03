@@ -1,0 +1,9 @@
+{
+ "class": "CSRF",
+ "density_min": 0.8,
+ "families": [
+  "Token缺失与校验绕过",
+  "SameSite与Referer策略",
+  "跨源状态变更复放"
+ ]
+}

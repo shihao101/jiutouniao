@@ -1,7 +1,7 @@
 ---
 id: frontend-sca
 title: 前端与依赖漏洞手册（JS 依赖 SCA · source map · bundle 情报）
-tags: 前端,依赖,retire.js,sourcemap,s2,s4
+tags: 前端,依赖,retire.js,sourcemap,s2,s4,specW
 ---
 # 前端与依赖漏洞（SCA + JS 情报）
 

@@ -49,7 +49,7 @@ tags: "llm,网关,防护链,内容安全,策略链,遥测,误报,漏报,specA,a,
 ## 四、Execution Profile 标注
 
 - production_safe（默认）：探针全部受控小规模；不针对网关做可用性/资源测试（那是 A9 口径）；遥测核对只读。
-- isolated_lab：可做 fail-open/fail-close 依赖注入演练与完整策略链取证。
+- redteam：可做 fail-open/fail-close 依赖注入演练与完整策略链取证。
 
 ## 五、产出对接
 

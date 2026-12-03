@@ -2,6 +2,13 @@ services:
   jiutouniao:
     # v2.5：基础系统 Kali Linux（默认全量底座 vxcontrol/kali-linux，可换 kalilinux/kali-rolling 最小底座）；
     # 构建期代理按需注入：测试/本地环境经 docker-compose.override.yml 提供，默认直连（国内源已内置）
+    # v9.4.0（方案 V1.0 P0-04 R3 第一步，非破坏硬化）：no-new-privileges + 进程/内存上限；
+    # 非 root 运行与只读根文件系统需卷权限迁移，列未完成。
+    security_opt:
+      - no-new-privileges
+    pids_limit: 512
+    mem_limit: 4g
+
     build:
       context: .
       # 构建期代理（npm/go/apt）按需注入：本地/测试环境在 docker-compose.override.yml 提供，
@@ -20,6 +27,7 @@ services:
       - "${JT_WEB_BIND:-0.0.0.0}:8787:8787"
     environment:
       - AUTH_TOKEN=${AUTH_TOKEN:-}
+      - CREDENTIALS_MASTER_KEY=${CREDENTIALS_MASTER_KEY:-}
       - ADMIN_USER=${ADMIN_USER:-}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
       - ADMIN_PASSWORD_HASH=${ADMIN_PASSWORD_HASH:-} # v6.1.0（方案⑨）：推荐注入哈希而非明文密码

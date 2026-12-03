@@ -15,7 +15,7 @@ import (
 
 var s2GateFixture = map[string]string{
 	"deliverables/s2-攻击面地图.md": "# S2 攻击面地图\n\n| 目标 | 端口 | 服务 | 指纹 |\n|---|---|---|---|\n| a.test | 443 | https | nginx |\n| b.test | 80 | http | tomcat |\n",
-	"deliverables/拓扑重建-V1.md":      "# 拓扑重建 V1\n\n响应头指纹：nginx/1.24；同源多端口：80/8080 同构。\n",
+	"deliverables/拓扑重建-V1.md":  "# 拓扑重建 V1\n\n响应头指纹：nginx/1.24；同源多端口：80/8080 同构。\n",
 }
 
 // s2GateFixtureProject 构造带 StageStates 与资产的 S2 收口夹具项目。

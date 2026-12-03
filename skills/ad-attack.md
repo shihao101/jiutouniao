@@ -93,14 +93,14 @@ certipy ca -u <u>@<domain> -p <p> -dc-ip DC                  # CA 信息
 
 ## v5.6.0 AD 票据伪造链补全（三凭证审计 S2 轨；MITRE T1558 对照）
 
-> 前置纪律：本节全部动作属 **Lab Only**（isolated_lab 可快照回滚的隔离域）——生产档只做只读枚举与影响说明（Golden/Silver 票据伪造对生产域控有真实副作用）。工具探针先行：`which impacket-secretsdump impacket-getST mimikatz 2>/dev/null`（impacket 已随 Kali 底座；mimikatz 类 Windows 原生工具标注"需实验域环境"）。
+> 前置纪律：本节全部动作属 **Red Team Only**（redteam 可快照回滚的隔离域）——生产档只做只读枚举与影响说明（Golden/Silver 票据伪造对生产域控有真实副作用）。工具探针先行：`which impacket-secretsdump impacket-getST mimikatz 2>/dev/null`（impacket 已随 Kali 底座；mimikatz 类 Windows 原生工具标注"需实验域环境"）。
 
 ### 新增伪造矩阵
 
 1. **Golden Ticket（T1558.001）**： krbtgt NTLM 哈希在手（secretsdump 已覆盖）→ `impacket-ticketer -nthash <krbtgt> -domain-sid <SID> -domain <域> -user-id 500 administrator` 伪造 TGT；判据：psexec/smbexec 用伪造票访问域控 ADMIN$ 成功（隔离域）。清理：销毁本地 ccache，域侧不产生工件（票据由 DC 日志可见 → 报告标注）。
 2. **Silver Ticket（T1558.002）**： 服务账号 NTLM + SPN → `impacket-ticketer -spn <SPN> ...` 伪造 TGS；判据：目标服务接受伪造票（CIFS/HTTP/Host 类 SPN 分别验证）。
 3. **Pass-the-Ticket（T1550.003）**： 收集的 ccache/票据注入新会话（`export KRB5CCNAME=...` + impacket 工具族）——跨主机票据复用面；判据：注入后访问新资源成功。
-3b. **票据缓存收集（T1558.005，v5.6.1 补齐）**：①标准路径发现：Linux `/tmp/krb5cc_*`、`/var/lib/sss/db/ccache_*`；Windows 域内 mimikatz/Rubeus triage（Lab Only）②自定义 `KRB5CCNAME` 枚举（`env | grep KRB5CC`）③权限判据：当前用户可读他人 ccache = 票据窃取候选（影响=该用户全部 Kerberos 服务票据）④提取：cp 工作区（0600）→ kirbi 转换 → PtT 注入验证。证据：路径+权限位+principal 列表（`klist -C`），票据值不落库（掩码纪律）。
+3b. **票据缓存收集（T1558.005，v5.6.1 补齐）**：①标准路径发现：Linux `/tmp/krb5cc_*`、`/var/lib/sss/db/ccache_*`；Windows 域内 mimikatz/Rubeus triage（Red Team Only）②自定义 `KRB5CCNAME` 枚举（`env | grep KRB5CC`）③权限判据：当前用户可读他人 ccache = 票据窃取候选（影响=该用户全部 Kerberos 服务票据）④提取：cp 工作区（0600）→ kirbi 转换 → PtT 注入验证。证据：路径+权限位+principal 列表（`klist -C`），票据值不落库（掩码纪律）。
 4. **ccache 变体与跨格**： kirbi(ccache) ↔ KRB-CRED 转换（impacket ticketer 自带）；文件名/注入路径标准化（/tmp/ticket.ccache 权限 600，收口删除）。
 5. **RBCD/S4U2self+u2x** 已有节——本节与其衔接：RBCD 成功取得的 ST 同样走 Pass-the-Ticket 注入测试。
 
@@ -137,6 +137,6 @@ Kerberoast/AS-REP（上文）取得服务账号哈希 → 离线破解（passwor
 | Kerberoast 可破 SPN | 破解 → 服务账号权限面（Silver Ticket 前置） | 中 |
 | WriteDacl/AllExtendedRight | 对 DC/ADCS 对象的写权限验证（Lab） | 高 |
 | 证书模板 ESC1 位 | certipy 申请 UA（Lab） | 接管 |
-| krbtgt 哈希 | Golden Ticket（v5.6.0 节，Lab Only） | 全域接管 |
+| krbtgt 哈希 | Golden Ticket（v5.6.0 节，Red Team Only） | 全域接管 |
 
 - 每行命中即 record_finding（路径上每步 evidence 留证）；全程隔离域演示口径（生产档只枚举+报告路径，不执行写/伪造——对齐 v5.6.0 票据节纪律）。

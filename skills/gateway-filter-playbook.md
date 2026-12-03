@@ -3,6 +3,8 @@ id: "gateway-filter-playbook"
 title: "网关过滤器架构目标剧本（阳性对照差分法/500 可达判据）"
 tags: "对抗,网关,鉴权,差分,白名单遗漏,renren,behavior"
 ---
+
+> 封闭站通用口径见 load_skill closed-site-playbook。
 # 网关过滤器架构目标剧本（v4.6 A1，承 某网关过滤目标 实证打法）
 
 适用：统一 token 鉴权网关（未带 token 一律 401 JSON）+ 精确路径白名单。
@@ -34,7 +36,3 @@ JS bundle 的 API 封装函数→webpack 路由表→submitForm 逻辑三层递�
 
 ## v4.8 M6 工具通道兼容性声明
 
-> 口径（loop-core v4.8 纪律 3）：先 probe 后 batch——每个外部工具对目标首次使用前先用小样本探针确认可用性，探针被拦/挂起先切适配通道再批量；探针结果写入交付物工具声明小节。各工具在「挑战型 WAF / 封闭站」下的可用性与适配通道：
-
-- curl：低频手工请求始终可用——也是挑战态复放的最小工具（channel-snapshot 快照 cookie/UA 复放）；禁用它做大批量枚举。
-- channel-snapshot.py：适配通道本体（挑战态提取/复放）——挑战型 WAF/封闭站下始终可用，且是本清单其它工具的适配通道来源。

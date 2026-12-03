@@ -6,7 +6,7 @@
       <option v-for="t in toolNames" :key="t" :value="t">{{ t }}（{{ counts[t] || 0 }}）</option>
     </select>
     <div v-if="!stream.toolCalls.length" class="empty">暂无工具调用</div>
-    <div v-for="(e, i) in [...filtered].reverse()" :key="i" class="toolcard" :class="{open: opened.has(i)}">
+    <div v-for="(e, i) in [...filtered].reverse()" :key="i" class="toolcard" :class="{open: opened.has(i), ['tc-' + toolTone(e.tool)]: true}">
       <div class="th" @click="toggle(i)">
         <span class="tn">{{ e.tool }}</span>
         <span style="color:var(--muted);font-size:11px">{{ e.stage || '' }} · {{ fmtTime(e.ts) }} · {{ opened.has(i) ? '收起' : '展开' }}</span>
@@ -19,7 +19,7 @@
 <script setup>
 import { ref } from 'vue'
 import { stream } from '../../stores/stream.js'
-import { fmtTime } from '../../labels.js'
+import { fmtTime, toolTone } from '../../labels.js'
 
 const opened = ref(new Set())
 // v3.7.0 审计视图筛选：与 MsgStream 内联时序视图差异化（此处定位为全量审计）

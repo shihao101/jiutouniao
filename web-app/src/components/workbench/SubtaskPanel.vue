@@ -20,7 +20,7 @@
         {{ showArch ? '▾' : '▸' }} 历史计划归档（{{ arch.length }}）——被后续重建替换的旧条目
       </div>
       <div v-for="t in (showArch ? arch : arch.slice(0, 0))" :key="'a' + t.id" class="st-row" style="opacity:.65">
-        <span class="st-icon">🗂</span>
+        <span class="st-icon">▸ 归档</span>
         <div style="flex:1;min-width:0">
           <div style="font-size:12px">{{ t.title }} <span class="chip">archived</span>
             <span style="font-size:10.5px;color:var(--muted)">· 阶段 {{ t.stage }} · {{ fmtTime(t.archived_at) }}</span></div>

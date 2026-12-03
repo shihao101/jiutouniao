@@ -1,5 +1,6 @@
 <template>
   <div class="page">
+      <div class="pagehead"><h2>移动设备</h2><span class="sub">ADB/Frida 实时连接与设备清单</span></div>
     <!-- 卡片一：实时连接状态（真实执行 adb devices -l / frida-ls-devices） -->
     <div class="card">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
@@ -9,13 +10,13 @@
         </span>
         <span class="chip" :style="{color: d.adb_installed ? 'var(--green)' : 'var(--gold)'}">adb {{ d.adb_installed ? '已装' : '未装（动态阶段由智能体 install_tool 安装）' }}</span>
         <span class="chip" :style="{color: d.frida_installed ? 'var(--green)' : 'var(--gold)'}">frida {{ d.frida_installed ? '已装' : '未装' }}</span>
-        <span style="flex:1"></span>
+        <span class="flex1"></span>
         <span class="chip" style="color:var(--muted)">采样 {{ checkedAt }}</span>
         <button class="small" @click="load" :disabled="loading">{{ loading ? '检测中…' : '立即检测' }}</button>
       </div>
       <table v-if="(d.adb_devices || []).length" style="width:100%;font-size:12.5px;border-collapse:collapse">
         <tr style="color:var(--muted);text-align:left">
-          <th style="padding:4px 8px">序列号 / 地址</th><th>通道</th><th>状态</th><th>型号</th><th>transport_id</th>
+          <th style="padding:4px 8px">序列号 / 地址</th><th scope="col">通道</th><th scope="col">状态</th><th scope="col">型号</th><th scope="col">transport_id</th>
         </tr>
         <tr v-for="dev in d.adb_devices" :key="dev.serial" style="border-top:1px solid var(--border)">
           <td style="padding:5px 8px;font-family:monospace">{{ dev.serial }}</td>
@@ -44,7 +45,7 @@
           <span style="color:var(--muted);width:22px">{{ s.n }}</span>
           <b>{{ s.name }}</b>
           <span class="chip" :style="{color: s.enabled ? 'var(--green)' : 'var(--gold)'}">{{ s.enabled ? '可启用' : '受限' }}</span>
-          <span style="flex:1"></span>
+          <span class="flex1"></span>
           <!-- 场景1：配对表单 -->
           <template v-if="s.n === 1">
             <input v-model="f1.ip" placeholder="设备IP" style="width:120px">
@@ -82,7 +83,7 @@
             <input v-model="f6.host" placeholder="隧道/设备IP" style="width:130px">
             <input v-model="f6.port" placeholder="5555" style="width:70px">
             <button class="small primary" :disabled="busy.n===6 || !f6.host" @click="act('tunnel_check', {host: f6.host, port: f6.port}, 6)">{{ busy.n===6 ? '检测中…' : '启用（隧道校验）' }}</button>
-            <button class="small" :disabled="busy.n===6 || !f6.host" @click="act('frida_direct_test', {ip: f6.host, port: 27042}, 6)">frida -H 直连测试</button>
+            <button class="small" :disabled="busy.n===6 || !f6.host" @click="act('frida_direct_test', {ip: f6.host, port: '27042'}, 6)">frida -H 直连测试</button>
           </template>
           <!-- 场景7：云真机 -->
           <template v-else>
@@ -91,7 +92,7 @@
           </template>
         </div>
         <div style="font-size:11.5px;color:var(--text2);margin-top:4px">{{ s.note }}</div>
-        <div v-if="results[s.n]" class="mono" :style="{fontSize:'11.5px', marginTop:'6px', color: results[s.n].ok ? 'var(--green)' : 'var(--gold)', whiteSpace:'pre-wrap'}">{{ results[s.n].ok ? '✅' : '❌' }} {{ results[s.n].output || results[s.n].error }}</div>
+        <div v-if="results[s.n]" class="mono" :style="{fontSize:'11.5px', marginTop:'6px', color: results[s.n].ok ? 'var(--green)' : 'var(--gold)', whiteSpace:'pre-wrap'}">{{ results[s.n].ok ? '[通过]' : '[失败]' }} {{ results[s.n].output || results[s.n].error }}</div>
         <pre v-if="s.cmd && !results[s.n]" style="margin:4px 0 0;font-size:11px;white-space:pre-wrap;color:var(--muted)">{{ s.cmd }}</pre>
       </div>
     </div>

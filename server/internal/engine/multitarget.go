@@ -143,7 +143,7 @@ func stageBudget(base int, stageID string, targets, perTarget int) int {
 	budget := base * mult
 	if targets > 1 && perTarget > 0 {
 		switch stageID {
-		case "s1", "s2", "s3", "s4", "s5", "s6", "s8", "specA", "specB1", "specB2":
+		case "s1", "s2", "s3", "s4", "s5", "s6", "s8", "specA", "specB1", "specB2", "specW":
 			budget = base*mult + (targets-1)*perTarget
 			if max := base * 3 * mult; budget > max {
 				budget = max

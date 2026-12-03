@@ -55,7 +55,7 @@ curl -s -m 10 "$API/protected" -H "X-Integrity-Token: $IT" -H "X-Request-Hash: $
 ## 四、Execution Profile 标注
 
 - production_safe（默认）：T1-T4 全部 Canary-only 只读或受控写（写操作先 L2 审批）；T5 降级路径仅 staging。
-- isolated_lab：可在靶场内完成完整判定链正负对照（含服务端日志取证与降级演练），收尾快照恢复。
+- redteam：可在靶场内完成完整判定链正负对照（含服务端日志取证与降级演练），收尾快照恢复。
 
 ## 五、产出对接
 

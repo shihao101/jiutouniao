@@ -44,7 +44,7 @@ tags: fuzzing,模糊测试,0day,harness,崩溃,s4,长任务
 
 ## Execution Profile 标注（v5.3.2）
 
-- **Lab Only**：对自建/副本目标的插桩 fuzz（编译、高吞吐变异）——仅 isolated_lab；
+- **Red Team Only**：对自建/副本目标的插桩 fuzz（编译、高吞吐变异）——仅 redteam；
 - **production_safe**：只允许外部目标降级口径（低速率参数变异）与授权文档说明的受控 fuzz；
 - 语料/崩溃样本不出工作区；fuzz 产物按 s7 工件处置两档分流。
 

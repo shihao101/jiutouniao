@@ -33,8 +33,8 @@ const fixtureManifest = `{"version":"5.3.2","count":3,"skills":[
 
 func TestV532ManifestConsumption(t *testing.T) {
 	skills := map[string]string{
-		"sqli-deep":        "---\nid: sqli-deep\ntitle: SQL注入深测\ntags: s4,注入\n---\n正文A",
-		"chain-proxy":      "---\nid: chain-proxy\ntitle: 链式代理\ntags: s4,工具\n---\n正文B",
+		"sqli-deep":         "---\nid: sqli-deep\ntitle: SQL注入深测\ntags: s4,注入\n---\n正文A",
+		"chain-proxy":       "---\nid: chain-proxy\ntitle: 链式代理\ntags: s4,工具\n---\n正文B",
 		"evidence-standard": "---\nid: evidence-standard\ntitle: 证据标准\ntags: s8\n---\n正文C",
 	}
 	reg, err := LoadSkills(writeSkillDir(t, skills, fixtureManifest))
@@ -58,7 +58,7 @@ func TestV532ManifestConsumption(t *testing.T) {
 
 func TestV532ManifestDegradation(t *testing.T) {
 	skills := map[string]string{
-		"sqli-deep": "---\nid: sqli-deep\ntitle: t\ntags: s4\n---\n正文A",
+		"sqli-deep":   "---\nid: sqli-deep\ntitle: t\ntags: s4\n---\n正文A",
 		"chain-proxy": "---\nid: chain-proxy\ntitle: t\ntags: s4\n---\n正文B",
 	}
 	// manifest 引用不存在的技能 → 失配降级（不阻断）
@@ -156,8 +156,8 @@ func TestV532StageAwareSearch(t *testing.T) {
 
 func TestV532BundleComposition(t *testing.T) {
 	skills := map[string]string{
-		"sqli-deep":        "---\nid: sqli-deep\ntitle: SQL注入深测\ntags: s4\n---\n正文A",
-		"chain-proxy":      "---\nid: chain-proxy\ntitle: 链式代理\ntags: s4\n---\n正文B",
+		"sqli-deep":         "---\nid: sqli-deep\ntitle: SQL注入深测\ntags: s4\n---\n正文A",
+		"chain-proxy":       "---\nid: chain-proxy\ntitle: 链式代理\ntags: s4\n---\n正文B",
 		"evidence-standard": "---\nid: evidence-standard\ntitle: 证据标准\ntags: s8\n---\n正文C",
 	}
 	reg, _ := LoadSkills(writeSkillDir(t, skills, fixtureManifest))

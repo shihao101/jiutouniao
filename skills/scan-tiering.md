@@ -82,3 +82,21 @@ t "主站" "https://<目标>/"
 - arjun：挑战态未注入时批量请求全失败/全 000（假阴性）——先 probe 2-3 个已知参数验证通道可用；适配通道：browser 会话取 cookie/挑战头注入后重跑，仍拦截则 -t 1 降并发或改 CDP 流量代打。
 - ffuf：挑战页统一指纹会掩盖响应长度差异（假阴性）——先 probe 2 个请求人工核对差异真实性；适配通道：会话态 cookie/UA 注入后跑；封闭站签名校验目标改浏览器代理。
 - gobuster：同 ffuf（挑战页统一指纹掩盖差异）——先 probe；适配通道：会话态注入或降速。
+
+## v8.0.0 标准档内置扫描纪律（速率纪律的单一裁决）
+
+> 与 loop-core 限速自律（0.7s/req）的冲突裁决：T1 示例里的 `-rate 100`/`-t 10` 仅适用于
+> **redteam 靶场级授权**；生产项目成建制扫描按 **standard=production_safe 档内置纪律**执行
+> （policies/execution-profiles.yaml，v8.0.0——扫描纪律已并入标准档，不再单设扫描档）——
+> 这是「零工具产物」教训（某 21 目标项目 2026-11：模型遇速率冲突回避工具全手工）的架构解。
+
+| 约束 | 值 | 落点 |
+|---|---|---|
+| 速率 | ≤1.5 req/s（`ffuf -rate 1`、`--delay 0.7`、nuclei `-rl 1`） | 每条扫描命令（标准档内置） |
+| 字典 | ≤300 词/批（T0 短字典优先，见 t0-minimum-probe） | 词表文件 |
+| 方法 | GET 只读 + auto-calibration + `-fc 404` | 工具旗标 |
+| 产物 | `evidence/<tool>-<target>.json` 强制落盘 + 逐单元 update_coverage | 证据链 |
+| 禁用 | sqlmap/commix 等写语义框架（维持默认禁用——手工单发布尔/报错探针替代） | profile 门 |
+
+T1 快扫在生产档下的等效形态（示意）：
+`ffuf -u https://<目标>/FUZZ -w <300词表> -rate 1 -t 1 -fc 404 -o evidence/ffuf-<target>.json -of json`

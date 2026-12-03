@@ -93,10 +93,10 @@ const cnt = computed(() => {
 })
 function decType(a) {
   const db = String(a.decided_by || '')
-  if (db.startsWith('engine-adjudicator')) return '🤖 引擎裁决'
-  if (db.startsWith('pre-approved')) return '⚙ 预批准'
+  if (db.startsWith('engine-adjudicator')) return '[引擎裁决]'
+  if (db.startsWith('pre-approved')) return '[预批准]'
   if (a.mode === 'manual') return '◆ 人工'
-  return '⚙ 自动批准'
+  return '[自动批准]'
 }
 function decColor(a) {
   const db = String(a.decided_by || '')

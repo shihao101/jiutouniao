@@ -11,7 +11,7 @@ tags: 无凭证,身份,注册,验证码,默认凭据,jwt,s4,s5
 
 ## 零、路线决策树（按成本升序尝试）
 
-L1 注册面（最常见、最合法）→ L2 泄露面 → L3 默认/弱口令 → L4 逻辑与验证码缺陷 → L5 令牌伪造 → L6 会话构造
+L1 注册面（最常见、最合法）→ L2 泄露面 → L3 默认/弱口令 → L4 逻辑与验证码缺陷 → L5 令牌伪造 → L6 会话构造 → L7 JS API Key（v8.6.0）→ L8 云元数据链（v8.6.0）→ L9 SQLi 凭据（v8.6.0）
 
 ## 一、L1 注册与开通面（v5.1：评估轨——只评估不注册，ROE 门控）
 
@@ -91,7 +91,25 @@ L1 注册面（最常见、最合法）→ L2 泄露面 → L3 默认/弱口令 
 - **合规边界（v5.1）**：同 L5——构造的会话必须来自**可推导的缺陷**且仅用于自有测试对象；
   会话固定/预测验证使用自建或客户提供的会话，禁止以真实用户会话为实验材料。
 
-## 七、纪律与红线
+## 七、L7 前端 JS 泄露 API Key（v8.6.0 增补——load_skill credential-extraction 第一节承接）
+
+- SPA 目标 JS bundle 中硬编码的 API Key/AK-SK/firebase config/Stripe key——
+  grep 模式见 credential-extraction 第一节。
+- **串联**：Key → 验证有效性 → record_loot → session-state-chain（如 Firebase Auth → idToken → 后端 API）。
+
+## 八、L8 云元数据 SSRF 链（v8.6.0 增补——load_skill credential-extraction 第二节承接）
+
+- 前置=已有 SSRF 确证：SSRF → 云元数据端点（169.254.169.254 / metadata.google.internal）→
+  临时凭据（AccessKeyId/SecretAccessKey/Token）→ 云 API 验证权限范围 → 提权/数据访问。
+- **串联**：临时凭据 → record_loot → 云 CLI 调用 → 权限判定 → S6 横向（云→内网）。
+
+## 九、L9 SQLi 凭据提取（v8.6.0 增补——load_skill credential-extraction 第三节承接）
+
+- 前置=已有 SQLi 确证：SQLi → dump users 表（username+password_hash）→
+  hashcat/john 破解 → 破解出明文凭据 → 登录目标 → session-state-chain。
+- **串联**：破解凭据 → record_loot → 登录 → 带态测试（SQLi 用户可能是管理员）。
+
+## 十、纪律与红线
 
 - 爆破类动作严格受 weak-cred-bruteforce 锁定规避纪律约束；注册类动作按 ROE
   `identity.auto_register` 门控（v5.1 默认 deny=只评估不注册；allow 时仅建自建测试账号并

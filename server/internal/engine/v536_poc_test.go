@@ -12,7 +12,7 @@ import (
 
 func TestV536RecordFindingPOC(t *testing.T) {
 	o, st := v48Orchestrator(t)
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V536", Name: "poc"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V536", Name: "poc"}
 	_ = st.SaveProject(p)
 	// 预置真实证据（自动关联的数据源）
 	ev1, _ := st.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: "s4", Type: "command", Input: "curl -s http://t/x", Output: "HTTP/1.1 200"})
@@ -21,6 +21,7 @@ func TestV536RecordFindingPOC(t *testing.T) {
 		"title":"越权读取","severity":"高","detail":"越权成因","confidence":"确证",
 		"remediation":"服务端按会话校验资源归属，修复后用他人 token 验证 403",
 		"poc":[{"request":"GET /api/order/2 HTTP/1.1\r\nHost: t\r\n","response":"HTTP/1.1 200 OK\r\n{\"owner\":\"others\"}"}],
+		"refutations":[{"assumption":"对象默认公开导致的误判","ruled_out":"未认证请求同端点返回 401"}],
 		"evidence_ids":["EV-FAKE-001","EV-S4-MADE-UP"]}`))
 	if strings.Contains(got, "错误") {
 		t.Fatalf("合法登记被拒: %s", got)
@@ -49,7 +50,7 @@ func TestV536RecordFindingPOC(t *testing.T) {
 
 func TestV536RecordFindingPOCValidation(t *testing.T) {
 	o, st := v48Orchestrator(t)
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V536-B", Name: "poc校验"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V536-B", Name: "poc校验"}
 	_ = st.SaveProject(p)
 	// 空 response 拒绝
 	got := o.dispatch(testCtx(), p, "s4", mkCall("record_finding",

@@ -42,8 +42,8 @@ func TestV620BatchRejectsOutOfScopeUnderStrictScope(t *testing.T) {
 	o, _ := v48Orchestrator(t)
 	p := batchScopeProject(t, o, "P-V620-BS2", "a.test", true)
 	msg := o.toolRunBatch(context.Background(), p, "s2", "httpx -t {{TARGET}}",
-		"a.test\nstranger.test", "", "批量存活探测")
-	if !strings.Contains(msg, "拒绝整批") || !strings.Contains(msg, "stranger.test") {
+		"a.test\nstranger.example.net", "", "批量存活探测")
+	if !strings.Contains(msg, "拒绝整批") || !strings.Contains(msg, "stranger.example.net") {
 		t.Fatalf("strict_scope 下未登记目标应拒整批: %s", msg)
 	}
 }
@@ -95,11 +95,18 @@ func TestV620TargetListFileAllowsInScopeAndIgnoresWordlists(t *testing.T) {
 
 func TestV620TargetListStrictScopeUnregisteredSubdomain(t *testing.T) {
 	o, _ := v48Orchestrator(t)
-	p := batchScopeProject(t, o, "P-V620-BS6", "a.test", true)
-	_, _ = o.exec.WriteFile(p.ID, "subs.txt", "newsub.a.test\n")
+	// v8.5.0 方案v2 §2.8：根域授权继承默认开启——授权根域的未登记子域直接放行（0 工单）。
+	// 夹具用非保留 TLD（.test 自 v8.5.0 起为裸 token 提取的保留 TLD，不再进入范围外目标集）
+	p := batchScopeProject(t, o, "P-V620-BS6", "a.example.net", true)
+	_, _ = o.exec.WriteFile(p.ID, "subs.txt", "newsub.a.example.net\n")
+	if msg := o.targetListScopeIssues(p, "s2", "run_command", "httpx -l subs.txt -tech-detect"); msg != "" {
+		t.Fatalf("根域授权继承开启时未登记子域应放行: %s", msg)
+	}
+	// 旗标关闭回退 v6.1.0 旧口径：未登记子域拦截并指引先登记（fail-closed 路径保持覆盖）
+	o.cfg.Guard.ScopeSubdomainInherit = boolPtr(false)
 	msg := o.targetListScopeIssues(p, "s2", "run_command", "httpx -l subs.txt -tech-detect")
-	if !strings.Contains(msg, "批量清单范围门") || !strings.Contains(msg, "newsub.a.test") {
-		t.Fatalf("strict_scope 下未登记新子域应拦截: %s", msg)
+	if !strings.Contains(msg, "批量清单范围门") || !strings.Contains(msg, "newsub.a.example.net") {
+		t.Fatalf("旗标关闭时 strict_scope 下未登记新子域应拦截: %s", msg)
 	}
 	if !strings.Contains(msg, "record_asset") {
 		t.Fatalf("拦截文案应指引先登记（v6.1.0 删除主域子域自动放行后的合法路径）: %s", msg)

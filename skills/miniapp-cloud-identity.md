@@ -52,7 +52,7 @@ curl -s -m 10 "$CLOUD_FUNC_URL?op=export&target=$CANARY_B_KEY" | head -c 200; ec
 ## 四、Execution Profile 标注
 
 - production_safe（默认）：全部 Canary 对象（无敏感数据）；管理面只盘点不触碰；HTTP 枚举限频禁爆破；跨环境验证只读。
-- isolated_lab：可完整演练五入口链（含函数内注入路径取证），收尾恢复规则/角色配置并留快照。
+- redteam：可完整演练五入口链（含函数内注入路径取证），收尾恢复规则/角色配置并留快照。
 
 ## 五、产出对接
 

@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -25,6 +27,13 @@ type Skill struct {
 	HandoffTo []string `json:"handoff_to,omitempty"` // 交接/后续技能
 	StageFit  []string `json:"stage_fit,omitempty"`  // 适用阶段（s1..s8/specA/B1/B2）
 	LabOnly   bool     `json:"lab_only,omitempty"`   // 含 Lab Only 高危动作（production_safe 下 load_skill 注入禁用横幅）
+	// v9.5.0（方案 V1.0 §9.3）：内容指纹与版本——内容漂移检测事实源。
+	ContentDigest string `json:"content_digest,omitempty"`
+	Version       string `json:"version,omitempty"`
+	RiskProfile   string `json:"risk_profile,omitempty"`
+	InputsSchema  map[string]any `json:"inputs_schema,omitempty"`
+	OutputsSchema map[string]any `json:"outputs_schema,omitempty"`
+	TimeoutBudget int              `json:"timeout_budget,omitempty"`
 }
 
 // SkillMeta manifest.json 单技能条目（生成器 scripts/gen_skill_manifest.py 单源产出）。
@@ -40,6 +49,13 @@ type SkillMeta struct {
 	LabOnly    bool     `json:"lab_only,omitempty"`
 	ProfileDef string   `json:"execution_profile_default,omitempty"`
 	LabOnlyAct string   `json:"lab_only_actions,omitempty"`
+	// v9.5.0（方案 V1.0 §9.3 Skill Manifest 最低字段）：内容指纹与版本——内容漂移检测。
+ContentDigest string `json:"content_digest,omitempty"`
+	Version       string `json:"version,omitempty"`
+	RiskProfile   string `json:"risk_profile,omitempty"`
+	InputsSchema  map[string]any `json:"inputs_schema,omitempty"`
+	OutputsSchema map[string]any `json:"outputs_schema,omitempty"`
+	TimeoutBudget int    `json:"timeout_budget,omitempty"`
 }
 
 // manifestFile manifest.json 顶层结构（v5.3.0 §14 引入，v5.3.2 扩展 aliases/depends_on/handoff_to/stage_fit/lab_only）。
@@ -85,9 +101,35 @@ func LoadSkills(dir string) (*SkillRegistry, error) {
 		if s.ID == "" {
 			s.ID = strings.TrimSuffix(ent.Name(), ".md")
 		}
+		// v9.5.0（方案 V1.0 §9.3）：内容指纹入账（raw 原文口径，与生成器同源）——
+		// manifest digest 漂移在 loadManifest 消费后比对告警。
+		sum := sha256.Sum256(raw)
+		s.ContentDigest = hex.EncodeToString(sum[:])[:12]
 		reg.skills[s.ID] = s
 	}
 	reg.loadManifest(dir)
+	// 内容漂移告警（不阻断加载；治理动作=重跑 gen_skill_manifest.py）
+	for id, sk := range reg.skills {
+		if meta, ok := reg.manifest[id]; ok && meta.ContentDigest != "" && meta.ContentDigest != sk.ContentDigest {
+			log.Printf("技能库漂移：技能 %s 正文与 manifest content_digest 不一致——请重跑 scripts/gen_skill_manifest.py", id)
+		}
+	}
+	// v8.8.0（方案 §7.3）：内容指纹查重启动观测——完全重复/近似重复识别（不阻断加载，
+	// 治理动作=人工抽公共技能或改写；仓库守卫测试对完全重复零容忍）。
+	if dups := reg.DuplicateReport(); len(dups) > 0 {
+		exact, near := 0, 0
+		for _, d := range dups {
+			if d.Kind == skillDupExact {
+				exact++
+				log.Printf("技能库查重：完全重复 %s ↔ %s（规范化正文全等）——应抽公共技能或合并改写", d.A, d.B)
+			} else {
+				near++
+			}
+		}
+		if near > 0 {
+			log.Printf("技能库查重：近似重复 %d 对（4-gram Jaccard ≥ %.2f）——人工复核是否同族冗余", near, skillNearDupThreshold)
+		}
+	}
 	return reg, nil
 }
 
@@ -136,6 +178,23 @@ func (r *SkillRegistry) loadManifest(dir string) {
 		}
 		if m.LabOnly {
 			s.LabOnly = true
+		}
+		if m.ContentDigest != "" {
+			s.ContentDigest = m.ContentDigest
+			s.Version = m.Version
+			s.RiskProfile = m.RiskProfile
+		}
+		// v10.0.0（方案 01-WEB-UI-V1.0 UI-11；修复 v9.9.0 死注入）：输入/输出契约与
+		// 超时预算合并——manifest 已生成、结构体已有字段但从未并入，Web 技能页与
+		// load_skill 注入均拿不到契约（TestV1000SkillContractMerge 锁定）。
+		if m.InputsSchema != nil {
+			s.InputsSchema = m.InputsSchema
+		}
+		if m.OutputsSchema != nil {
+			s.OutputsSchema = m.OutputsSchema
+		}
+		if m.TimeoutBudget > 0 {
+			s.TimeoutBudget = m.TimeoutBudget
 		}
 	}
 	if len(problems) > 0 {
@@ -402,6 +461,7 @@ var stageKeywords = map[string][]string{
 	"specA":  {"llm", "ai", "prompt", "agent", "智能体", "注入"},
 	"specB1": {"app", "android", "ios", "static", "hook", "客户端", "脱壳"},
 	"specB2": {"miniapp", "wechat", "小程序", "解包"},
+	"specW":  {"sca", "sink", "源码", "白盒", "依赖", "污点"},
 	"chat":   {"router", "workflow", "方法", "流程"},
 }
 
@@ -438,10 +498,6 @@ func (r *SkillRegistry) IndexForStage(stageID string, cap int) (string, bool) {
 	if cap <= 0 {
 		cap = 30
 	}
-	type scored struct {
-		id    string
-		score int
-	}
 	var sel []scored
 	fitCount := 0
 	for id, s := range r.skills {
@@ -461,7 +517,7 @@ func (r *SkillRegistry) IndexForStage(stageID string, cap int) (string, bool) {
 			fitCount++
 		}
 		if score > 0 || isCoreSkill(id) {
-			sel = append(sel, scored{id: id, score: score})
+			sel = append(sel, scored{id: id, score: score, rel: skillRelevance(s, stageThemeKeywords[stageID])})
 		}
 	}
 	if fitCount < 3 {
@@ -470,21 +526,171 @@ func (r *SkillRegistry) IndexForStage(stageID string, cap int) (string, bool) {
 		// 回退防的是「元数据坏了选不出东西」，防漏由核心技能恒在 + eval 盲挖指标兜底。
 		return "", false
 	}
+	// v8.2.0 S10（三视角审计·实战 E-1）：同分（stage_fit=10）二次排序按主题词命中数，
+	// cap 截断改族配额轮转——纯字典序截断曾把 waf-/xss-/ssrf-/upload- 族整体挤出索引
+	//（s4 有 100+ fit 技能，模型无法检索它不知道的技能）。
 	sort.Slice(sel, func(i, j int) bool {
 		if sel[i].score != sel[j].score {
 			return sel[i].score > sel[j].score
 		}
+		if sel[i].rel != sel[j].rel {
+			return sel[i].rel > sel[j].rel
+		}
 		return sel[i].id < sel[j].id
 	})
-	if len(sel) > cap {
-		sel = sel[:cap]
-	}
+	sel = skillFamilyQuotaFill(sel, cap, stageID)
 	var b strings.Builder
 	fmt.Fprintf(&b, "共 %d 个技能，本阶段相关 %d 个（其余用 load_skill query 检索全库）：\n", len(r.skills), len(sel))
 	for _, sc := range sel {
 		b.WriteString(r.indexLine(sc.id))
 	}
 	return b.String(), true
+}
+
+// scored v8.2.0 S10：分阶索引候选项（score=阶段相关性，rel=主题词命中数——同分二次排序）。
+type scored struct {
+	id    string
+	score int
+	rel   int
+}
+
+// stageThemeKeywords v8.2.0 S10：阶段主题词表（staged 索引同分二次排序依据）。
+var stageThemeKeywords = map[string][]string{
+	"s1":     {"subdomain", "asset", "whois", "dns", "scope", "oob", "channel", "shadow"},
+	"s2":     {"recon", "osint", "port", "fingerprint", "nmap", "httpx", "leak", "crt", "topology", "cve", "subdomain"},
+	"s3":     {"threat", "dfd", "stride", "tree", "plan", "hypothesis", "matrix", "priority", "attack"},
+	"s4":     {"sqli", "xss", "ssrf", "upload", "deser", "xxe", "authz", "idor", "rce", "injection", "waf", "bypass", "nuclei", "fuzz", "cors", "crlf", "ssti", "jwt", "file", "primitive", "poc", "logic", "queue"},
+	"s5":     {"exploit", "poc", "verify", "login", "browser", "auth", "shell", "chain", "evidence"},
+	"s6":     {"lateral", "ad", "privilege", "privesc", "persist", "credential", "loot", "cloud", "container", "escape"},
+	"s7":     {"cleanup", "impact", "restore", "handover", "timeline", "retest"},
+	"s8":     {"report", "cvss", "remediation", "writing"},
+	"specA":  {"llm", "prompt", "injection", "agent", "mcp", "jailbreak", "ai"},
+	"specB1": {"app", "apk", "jadx", "frida", "ios", "ipa", "privacy", "hardening"},
+	"specB2": {"miniapp", "wxapkg", "weixin", "cloud", "secret", "applet"},
+	"specW":  {"sca", "sink", "source", "whitebox", "dependency", "taint"},
+	"chat":   {"plan", "scope", "advice"},
+}
+
+// skillRelevance v8.2.0 S10：技能 aliases/tags/title/ID 对阶段主题词的命中计数。
+func skillRelevance(s *Skill, keywords []string) int {
+	if s == nil || len(keywords) == 0 {
+		return 0
+	}
+	hay := strings.ToLower(s.ID + " " + s.Title + " " + strings.Join(s.Tags, " ") + " " + strings.Join(s.Aliases, " "))
+	n := 0
+	for _, kw := range keywords {
+		if strings.Contains(hay, kw) {
+			n++
+		}
+	}
+	return n
+}
+
+// skillFamHash v8.2.0 S10：族序打散的确定性哈希（FNV-1a，32 位）——同 rel 族间
+// 均匀分布入场序，跨运行稳定。
+func skillFamHash(s string) uint32 {
+	h := uint32(2166136261)
+	for i := 0; i < len(s); i++ {
+		h ^= uint32(s[i])
+		h *= 16777619
+	}
+	return h
+}
+
+// stagePriorityFamilies v8.2.0 S10 核对修正③：各阶段必含的语义核心族（curated——
+// 哈希轮转对族覆盖仍是运气：实证 ssrf/waf 在 27/40 槽位下仍被挤出；核心漏洞类
+// 最佳成员确定性入场，其余名额 round-robin）。族不存在时跳过。
+var stagePriorityFamilies = map[string][]string{
+	"s1":     {"subdomain", "oob", "channel"},
+	"s2":     {"recon", "subdomain", "nuclei"},
+	"s3":     {"hypothesis", "plan"},
+	"s4":     {"sqli", "xss", "ssrf", "upload", "waf", "xxe", "java", "authz", "rce", "cors", "crlf", "ssti", "logic", "oob", "api", "jwt", "lateral"},
+	"s5":     {"exploit", "browser", "chain", "auth", "evidence"},
+	"s6":     {"lateral", "ad", "credential", "cloud"},
+	"s7":     {"cleanup", "impact"},
+	"s8":     {"report", "evidence"},
+	"specA":  {"llm", "prompt", "agent", "mcp"},
+	"specB1": {"app", "frida", "jadx", "ios"},
+	"specB2": {"miniapp", "wxapkg"},
+	"specW":  {"sca", "sink", "whitebox", "dependency"},
+}
+
+func skillFamilyQuotaFill(sel []scored, cap int, stageID string) []scored {
+	if len(sel) <= cap {
+		return sel
+	}
+	var cores, rest []scored
+	for _, sc := range sel {
+		if isCoreSkill(sc.id) {
+			cores = append(cores, sc)
+		} else {
+			rest = append(rest, sc)
+		}
+	}
+	byFam := map[string][]scored{}
+	famBest := map[string]int{}
+	var famOrder []string
+	for _, sc := range rest {
+		fam := sc.id
+		if i := strings.IndexByte(sc.id, '-'); i > 0 {
+			fam = sc.id[:i]
+		}
+		if _, ok := byFam[fam]; !ok {
+			famOrder = append(famOrder, fam)
+		}
+		byFam[fam] = append(byFam[fam], sc)
+		if sc.rel > famBest[fam] {
+			famBest[fam] = sc.rel
+		}
+	}
+	// 族轮转入场序：族内最佳 rel 降序 + 确定性哈希决胜（族覆盖优先，均匀打散无关族）
+	sort.Slice(famOrder, func(i, j int) bool {
+		if famBest[famOrder[i]] != famBest[famOrder[j]] {
+			return famBest[famOrder[i]] > famBest[famOrder[j]]
+		}
+		return skillFamHash(famOrder[i]+":"+stageID) < skillFamHash(famOrder[j]+":"+stageID)
+	})
+	out := append([]scored{}, cores...)
+	picked := map[string]bool{}
+	for _, sc := range out {
+		picked[sc.id] = true
+	}
+	// 策展必含族：最佳成员（rel 降序、id 决胜）确定性入场
+	for _, fam := range stagePriorityFamilies[stageID] {
+		bucket := byFam[fam]
+		if len(bucket) == 0 || len(out) >= cap {
+			continue
+		}
+		best := bucket[0]
+		for _, sc := range bucket {
+			if sc.rel > best.rel || (sc.rel == best.rel && sc.id < best.id) {
+				best = sc
+			}
+		}
+		if !picked[best.id] {
+			out = append(out, best)
+			picked[best.id] = true
+		}
+	}
+	// 其余槽位 round-robin（每轮各族各取一个，族内 rel/id 序）
+	for round := 0; len(out) < cap && round < len(sel); round++ {
+		progress := false
+		for _, fam := range famOrder {
+			if len(out) >= cap {
+				break
+			}
+			bucket := byFam[fam]
+			if round < len(bucket) && !picked[bucket[round].id] {
+				out = append(out, bucket[round])
+				picked[bucket[round].id] = true
+				progress = true
+			}
+		}
+		if !progress {
+			break
+		}
+	}
+	return out
 }
 
 // indexLine 单技能索引行（与 Index() 同格式，manifest 元数据一并呈现）。

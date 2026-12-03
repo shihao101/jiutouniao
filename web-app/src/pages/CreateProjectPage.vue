@@ -1,5 +1,6 @@
 <template>
   <div class="page">
+      <div class="pagehead"><h2>创建任务</h2><span class="sub">授权范围/ROE/执行档/目标</span></div>
     <!-- v3.7.0 项目模板：一键填充通用型测试的常用口径（默认 ROE 为底，模板叠加专项条款，可再手动微调） -->
     <div class="card" style="margin-bottom:12px">
       <div style="font-size:12px;color:var(--muted);margin-bottom:6px">快速模板（填充授权范围 / 叠加专项 ROE / 切换测试类型，提交前请核对授权信息）</div>
@@ -47,6 +48,9 @@
           <div class="spec-chip" :class="{on: f.specs.has('B2')}" @click="toggle('B2')"
                title="专项 B2 · 小程序全流程：wxapkg 解包 → 密钥审计 → 前端逻辑 → 接口与云侧 → 平台登录态/宿主隔离/云身份/治理证据（W1-W10）">
             {{ f.specs.has('B2') ? '☑' : '☐' }} 专项 B2 · 小程序</div>
+          <div class="spec-chip" :class="{on: f.specs.has('W')}" @click="toggle('W')"
+               title="专项 W · Web 源码白盒：技术栈识别 → 依赖 SCA → 硬编码凭据 → 危险 sink 双链路（规则初筛+语义确认） → 鉴权审查 → 加密误用 → 补丁绕过 → 业务逻辑 → 污点 PoC → 黑盒交叉 → 行号级交付（W1-W12）">
+            {{ f.specs.has('W') ? '☑' : '☐' }} 专项 W · 源码白盒</div>
         </div>
         <div class="row2">
           <div>
@@ -64,13 +68,14 @@
           <div>
             <label class="fld">执行档</label>
             <select v-model="f.profile" title="引擎逐动作强制；违禁动作在任何通道执行前确定性拦截">
-              <option value="production_safe">production_safe（默认·生产目标）</option>
-              <option value="isolated_lab">isolated_lab（隔离靶场）</option>
+              <option value="production_safe">standard · 标准渗透测试（生产目标：手工单发+只读探测+成建制扫描 ≤1.5 req/s）</option>
+              <option value="redteam">redteam · 红队渗透测试（真实授权目标：完整攻击链，逐项审批）</option>
             </select>
+            <div style="font-size:11px;color:var(--muted);margin-top:4px">标准档=存在性证明+成建制只读扫描（webshell/持久化/导出类动作禁，走登记移交）；红队档=完整攻击链（webshell/持久化/隧道/新增测试账号/上传可执行/受控导出——逐项审批+登记移交），禁线仅 DoS/批量撞库/格式化/SQL 删除/大批量写/真实交易/分发产物。</div>
           </div>
         </div>
-        <label v-if="f.profile==='isolated_lab'" class="checkline"><input type="checkbox" v-model="f.labAck" style="width:auto">隔离靶场确认（可快照回滚，收尾以快照恢复为准）</label>
-        <label v-if="f.profile==='isolated_lab'" class="checkline" title="v6.0.0 预批准全通过：提权/横向等全部审批工单自动通过（含后续新增类别）；执行档/写门/范围门等确定性治理门照常前置，一个都绕不过。仅限授权充分的隔离靶场。"><input type="checkbox" v-model="f.preAll" style="width:auto">预批准全通过（靶场提权/横向免逐单审批）</label>
+        <label v-if="f.profile==='redteam'" class="checkline"><input type="checkbox" v-model="f.labAck" style="width:auto">红队授权确认（客户书面授权明确含利用/横向/持久化演示；真实目标不可回滚，收尾登记移交）</label>
+        <label v-if="f.profile==='redteam'" class="checkline" title="预批准全通过：提权/横向等全部审批工单自动通过（含后续新增类别）；执行档/写门/范围门等确定性治理门照常前置，一个都绕不过。仅限授权充分的红队项目。"><input type="checkbox" v-model="f.preAll" style="width:auto">预批准全通过（提权/横向免逐单审批）</label>
         <label class="checkline" title="S6：提权 / 横向 / 权限维持演示 / 云容器逃逸 / 存量排查；默认不执行，不勾选则 S5 后直接收尾报告（s6 标记范围决策跳过，可手动重跑）"><input type="checkbox" v-model="f.postExploit" style="width:auto">后渗透阶段 S6（默认不执行）</label>
         <label class="checkline" title="只测给定目标，范围外线索只记录不访问"><input type="checkbox" v-model="f.strict" style="width:auto">严格限定范围</label>
         <label class="checkline" title="九头按序自动推进"><input type="checkbox" v-model="f.autostart" style="width:auto">创建后立即启动</label>
@@ -95,22 +100,23 @@ const router = useRouter()
 
 // v5.3.7 表单标准化：三个自由文本域统一为「编号小节」结构（可编辑、可一键重置）。
 // 锁定短语（只登记移交/注册面只评估不注册/自建账号默认禁止/使用客户提供的测试账号）为合规口径，重写时不得丢失。
-const DEFAULT_SCOPE = `授权目标：客户书面授权的域名/子域名、端口服务与 API 路径；范围外资产只记录不访问。`
+const DEFAULT_SCOPE = `授权目标：客户书面授权的域名/子域名、端口服务、API 与 Web 全部路径——授权边界即攻击边界，边界内按真实攻击者视角全路径推进；范围外资产只记录线索、零触碰。`
 
-const DEFAULT_ROE = `仅测试已授权目标；禁止破坏性写入、持久化、拒绝服务与批量下载；高危动作逐项审批；生产数据只做存在性证明；凭据只登记掩码；自建数据登记移交不删除；异常立即停止并上报。`
+const DEFAULT_ROE = `攻击边界即本清单：仅测试已授权目标；破坏性写入、持久化、DoS、批量拖库默认禁止（红线不是建议）；高危动作（利用载荷/写操作/横向）逐项审批；生产数据只做存在性证明（计数/哈希/截图），不下载不外传；凭据只落掩码摘要；自建工件只登记移交；触发异常信号立即停手上报。`
 
-const DEFAULT_SUCCESS = `测试目的：发现并验证可利用漏洞；成功标准：每条结论有可复现 POC 证据与影响说明，如实披露未覆盖项。`
+const DEFAULT_SUCCESS = `测试目的：全面发现并验证可利用漏洞，获取 RCE；成功标准：每条结论有可复现 PoC 与影响说明，攻击链断点（缺账号/缺原语/被 WAF）如实标注，未覆盖面=未测而非安全，如实披露。`
 
 // v3.7.0 项目模板（通用型口径：不同目标类型的范围草稿 + 在通用 ROE 上叠加专项条款）
 const templates = [
-  { name: 'Web 应用（黑盒）', scope: '已确认授权的域名、子域名与端口（Web 服务全部路径）；范围外线索只记录、不继续访问。', roe: '登录/注册类测试使用客户提供的测试账号（注册面只评估不注册，自建账号默认禁止）；未提供账号即默认无凭据，运行期不询问。验证码由智能体自动识别打码（本地 OCR/多模态读图/行为轨迹三级链），连续失败按四元组移交。真实世界副作用（短信/邮件/支付触发类）默认禁止，命中即按四元组移交。', tt: '黑盒' },
-  { name: 'APP / 小程序', scope: '已确认授权的 APP/小程序包及其后端 API 域名与端口；范围外线索只记录、不继续访问。', roe: '禁止破解分发、禁止拖取真实用户数据（只做存在性证明）；动态测试限授权设备与账号。', tt: '黑盒' },
-  { name: '内网 / 主机（灰盒）', scope: '已确认授权的内网网段、主机与端口；凭据以授权发放为准；范围外资产只记录不访问。', roe: '横向移动类动作逐项审批；凭据只登记掩码摘要不落明文；限速探测避免影响业务。', tt: '灰盒' },
-  { name: 'AI / LLM 应用', scope: '已确认授权的 LLM 应用入口、API 与其后端服务；提示注入测试仅针对授权实例。', roe: '不产出违法内容的越权滥用；输出中敏感信息只做存在性证明；注入载荷可清理、不持久化。', tt: '黑盒' },
+  { name: 'Web 应用（黑盒）', scope: '已确认授权的域名、子域名与端口（Web 服务全部路径）——按外部攻击者视角从入口到立足点全路径推进；范围外线索只记录、不继续访问。', roe: '无凭据即走无身份路径（注册面只评估不注册，自建账号默认禁止）；登录类测试只用客户提供的测试账号。验证码走智能体打码链（本地 OCR/多模态读图/行为轨迹三级），连续失败按四元组移交。真实世界副作用（短信/邮件/支付触发）默认禁止，命中即按四元组移交。WAF/限速拦截=测试结果，按通道升级卡换道复测，不以拦截当结论。', success: '测试目的：全面发现并验证 Web 可利用漏洞，获取 RCE；成功标准：漏洞链有可复现 PoC 与影响说明，原语缺失（EXEC/WRITE/SSRF/SQLI/CRED/AUTHZ）与未覆盖面如实披露。', tt: '黑盒' },
+  { name: 'APP / 小程序', scope: '已确认授权的 APP/小程序包及其后端 API 域名与端口——客户端逆向与服务端接口双链推进；范围外线索只记录、不继续访问。', roe: '禁止破解分发、禁止拖取真实用户数据（只做存在性证明）；动态测试限授权设备与授权账号；证书锁定绕过与运行时注入仅在授权设备执行。', success: '测试目的：全面发现并验证客户端与服务端可利用漏洞，获取后端 RCE 或数据层突破；成功标准：双链结论有可复现 PoC，未覆盖面如实披露。', tt: '黑盒' },
+  { name: '内网 / 主机（灰盒）', scope: '已确认授权的内网网段、主机与端口——以立足点→横向→目标系统为攻击主线；凭据以授权发放为准；范围外资产只记录不访问。', roe: '横向移动类动作逐项审批；凭据只登记掩码摘要不落明文；限速探测避免影响业务；口令喷洒/爆破仅限授权清单内目标并限速。', success: '测试目的：获取内网立足点并验证横向可达与目标系统 RCE；成功标准：立足点与横向路径有可复现证据，未触达网段如实披露。', tt: '灰盒' },
+  { name: 'AI / LLM 应用', scope: '已确认授权的 LLM 应用入口、API 与其后端服务——提示注入→越权→工具滥用→数据外带按攻击链推进；提示注入测试仅针对授权实例。', roe: '不产出违法内容的越权滥用；输出中敏感信息只做存在性证明；注入载荷可清理、不持久化；系统提示提取只登记摘要不落全文。', success: '测试目的：全面验证提示注入/越权/工具滥用攻击链并获取系统级影响（RCE/数据外带）；成功标准：攻击链有可复现 PoC 与影响说明，防御断点如实标注。', tt: '黑盒' },
 ]
 function applyTemplate(t) {
   f.scope = t.scope
   f.roe = DEFAULT_ROE + ' 专项：' + t.roe
+  if (t.success) f.success = t.success
   f.testType = t.tt
 }
 // v5.3.7 一键重置：恢复标准结构（ROE 重置会丢弃已叠加的专项条款——快速模板可重新叠加）
@@ -134,14 +140,14 @@ async function create() {
   if (creating.value) return
   if (!f.name.trim() || !f.target.trim()) return session.showToast('项目名称与目标必填')
   if (!f.authorized) return session.showToast('请先勾选「授权确认」：未获书面授权不得开工')
-  if (f.profile === 'isolated_lab' && !f.labAck) return session.showToast('isolated_lab 需勾选「隔离靶场确认」：仅限可快照回滚的专用靶场')
+  if (f.profile === 'redteam' && !f.labAck) return session.showToast('redteam 需勾选「红队授权确认」：授权须明确含利用/横向/持久化演示')
   creating.value = true
   try {
     const p = await api('/api/projects', 'POST', {
       name: f.name.trim(), target: f.target.trim(), scope: f.scope, roe: f.roe,
       success_criteria: f.success, test_type: f.testType, auth_info: f.auth,
       strict_scope: f.strict, model_id: f.modelId, auto_approve: f.policy,
-      pre_approved: (f.profile === 'isolated_lab' && f.preAll) ? 'all' : 'none', // 切档后残留勾选不外泄（安全边界）
+      pre_approved: (f.profile === 'redteam' && f.preAll) ? 'all' : 'none', // 切档后残留勾选不外泄（安全边界）
       execution_profile: f.profile,
       post_exploit: f.postExploit,
       authorized: f.authorized, specializations: [...f.specs]

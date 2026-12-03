@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"jiutouniao/internal/config"
 	"jiutouniao/internal/credentials"
 	"jiutouniao/internal/store"
 	"jiutouniao/internal/tools"
@@ -367,6 +368,12 @@ func (o *Orchestrator) toolHTTPRequest(ctx context.Context, p *store.Project, st
 			return "错误: " + err.Error()
 		}
 		credID, sec, credRec = id, s, rec
+		// v8.9.0（方案 §5.1 身份有效性门）：台账记录为失效态（EXPIRED/INVALID/REVOKED）的
+		// 凭据带态注入 fail-closed——身份状态与使用许可在注入点强制（无台账记录向后兼容放行）。
+		// v8.9.1：session_expiry_probe 显式旗标放行纯 EXPIRED 身份（会话失效/续期行为测试，§5.1），留审计。
+		if blocked, why := o.identityUsableFor(p, credID, boolArg(args, "session_expiry_probe")); blocked {
+			return why
+		}
 		// v5.6.0（审计缺陷#4）：凭据 Target 与请求 host 绑定——Target 记录了归属目标时，
 		// 禁止把该凭据带到其它 host（strict_scope 管范围不管归属）。
 		if h := credTargetHost(credRec.Target); h != "" {
@@ -404,8 +411,21 @@ func (o *Orchestrator) toolHTTPRequest(ctx context.Context, p *store.Project, st
 		return "拒绝执行：该请求命中破坏性操作禁令。"
 	}
 	approvedBy := "auto"
-	decision, err := o.approver.Request(ctx, p.ID, stageID,
-		fmt.Sprintf("HTTP %s %s\n%s", method, urlStr, truncateText(curlEquiv, 300)), risk)
+	// v9.8.0（方案 V1.1 §3.6 R01）：http_request 批准签发 Permit——执行前原子消费。
+	decision, permitID, err := o.approver.RequestWithPermit(ctx, p.ID, stageID,
+		curlEquiv, risk)
+	if err == nil && permitID != "" {
+		if errTxt := o.approver.ValidateAndConsumePermit(permitID, approvalDigest(stageID, curlEquiv, risk)); errTxt != "" {
+			_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+				Type: "http_request", Input: truncateText(curlEquiv, 200),
+				Output: "PERMIT_GATE: " + errTxt, Risk: tools.Forbidden, ApprovedBy: "permit-gate"})
+			o.log(p, stageID, "⛔ Permit 校验失败（http_request permit-gate）："+errTxt)
+			return "HTTP 请求被拒绝（Permit 校验失败）：" + errTxt
+		}
+		_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+			Type: "approval", Input: "permit " + permitID,
+			Output: "Permit 原子消费成功（http_request 单次）", ApprovedBy: "permit-gate"})
+	}
 	if err != nil {
 		return "审批异常: " + err.Error()
 	}
@@ -615,6 +635,11 @@ func (o *Orchestrator) toolCredCommand(ctx context.Context, p *store.Project, st
 		return "错误: " + verr.Error()
 	}
 	credID, sec, _, err := o.resolveCredential(p, ref)
+	// v8.9.0（方案 §5.1 身份有效性门）：失效身份的凭据命令投递 fail-closed（同 http_request）。
+	// v8.9.1：session_expiry_probe 旗标同款放行纯 EXPIRED（会话失效/续期行为测试）。
+	if blocked, why := o.identityUsableFor(p, credID, boolArg(args, "session_expiry_probe")); blocked {
+		return why
+	}
 	if err != nil {
 		return "错误: " + err.Error()
 	}
@@ -646,6 +671,13 @@ func (o *Orchestrator) toolCredCommand(ctx context.Context, p *store.Project, st
 		username = "unk"
 	}
 	cmd := expandCredTemplate(tmpl, rel, username)
+	// v8.2.0 R6①（三视角审计·红队 B1）：展开后嵌套命令替换扫描——除注入的
+	// "$(cat .jtn-cred/<rand>)" 形态外，出现任何 $()/反引号即拒绝（外带链：
+	// dig ${CRED_SECRET}.oast.pro 把明文拼进 DNS 查询）。
+	if o.guardEnabled(func(g *config.GuardConfig) *bool { return g.CredExfilGuard }) && hasNestedCommandSubstitution(cmd, rel) {
+		o.log(p, stageID, "⛔ cred_command：模板含嵌套命令替换（凭据外带面）确定性拒绝")
+		return "错误: 模板被拒绝——占位符展开后除 \"$(cat .jtn-cred/…)\" 注入形态外不得再含 $( 或反引号（防凭据明文经命令替换外带）；请把凭据用于认证位（-u/-H/-A）而非拼进 DNS 查询/URL 等可外带结构"
+	}
 	o.log(p, stageID, fmt.Sprintf("🔐 cred_command（凭据 %s 临时文件中介，命令文本无明文）", credID))
 	return o.toolRunCommand(ctx, p, stageID, cmd, reason+"（cred_command 经凭据 "+credID+" 注入，密文走临时文件，证据无明文）")
 }
@@ -697,6 +729,30 @@ func expandCredTemplate(tmpl, rel, username string) string {
 	return out
 }
 
+// credChannelMarker cred_command 注入 reason 的放行标记（credChannelGuard 消费，严格同文）。
+const credChannelMarker = "cred_command 经凭据 "
+
+// credChannelGuard v8.2.0 R6 验收③：.jtn-cred 凭据中介文件通道隔离——
+// 非 cred_command 通道的命令引用 .jtn-cred 一律拒绝（明文直读 / run_async 观测循环
+// 守株待兔两类样例确定性拦截；R6 三件套同受 guard.cred_exfil_guard 开关）。
+func (o *Orchestrator) credChannelGuard(command, reason string) string {
+	if !strings.Contains(command, ".jtn-cred") || strings.Contains(reason, credChannelMarker) {
+		return ""
+	}
+	if !o.guardEnabled(func(g *config.GuardConfig) *bool { return g.CredExfilGuard }) {
+		return ""
+	}
+	return "错误: .jtn-cred 凭据中介文件仅可经 cred_command 通道使用（明文直读/后台观测循环属凭据外带面）——请改用 cred_command 模板引用 ${CRED_*} 占位符"
+}
+
+// hasNestedCommandSubstitution v8.2.0 R6①：凭据模板展开后嵌套命令替换检测——
+// 剥掉全部注入形态 "$(cat <rel>)" 后，剩余文本出现 $() 或反引号即判定嵌套。
+func hasNestedCommandSubstitution(cmd, rel string) bool {
+	scrubbed := strings.ReplaceAll(cmd, fmt.Sprintf(`"$(cat %s)"`, rel), "")
+	scrubbed = strings.ReplaceAll(scrubbed, fmt.Sprintf(`$(cat %s)`, rel), "")
+	return strings.Contains(scrubbed, "$(") || strings.Contains(scrubbed, "`")
+}
+
 // asStringMap 宽松地把 args 中的 map[string]any 转为 map[string]string。
 func asStringMap(v any) map[string]string {
 	m, ok := v.(map[string]any)
@@ -710,4 +766,15 @@ func asStringMap(v any) map[string]string {
 		}
 	}
 	return out
+}
+
+// boolArg v8.9.1：布尔参数读取（JSON boolean 或字符串 "true" 双模——模型参数形态不确定）。
+func boolArg(args map[string]any, key string) bool {
+	switch v := args[key].(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(strings.TrimSpace(v), "true")
+	}
+	return false
 }

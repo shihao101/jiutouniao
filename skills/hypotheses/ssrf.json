@@ -1,0 +1,11 @@
+{
+ "class": "SSRF",
+ "density_min": 0.8,
+ "families": [
+  "内网HTTP探测",
+  "云元数据端点",
+  "回环与内网地址段",
+  "gopher/file等协议变体",
+  "重定向与DNS重绑定"
+ ]
+}

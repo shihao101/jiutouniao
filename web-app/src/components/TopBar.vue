@@ -15,8 +15,16 @@
 
     <template v-if="projects.current">
       <span v-if="wsState" class="chip" :style="{color: stream.connected ? 'var(--green)' : 'var(--gold)'}">{{ wsState }}</span>
-      <span class="chip" title="审批策略">策略: {{ POLICY_CN[projects.current.auto_approve || 'engine'] }}</span>
-      <button class="small danger" @click="kill">熔断</button>
+      <!-- v8.3.1 P3（前后端契约审计）：恢复 legacy 已有的审批策略切换入口 -->
+      <select class="chip policy-select" :value="projects.current.auto_approve || 'engine'"
+              @change="setPolicy($event.target.value)" title="审批策略切换（engine=引擎裁决 / l1=仅L1自动 / all=全自动 / manual=全部人工）">
+        <option value="engine">引擎裁决档</option>
+        <option value="l1">仅L1自动</option>
+        <option value="all">全部自动</option>
+        <option value="manual">全部人工</option>
+      </select>
+      <button class="small danger" :disabled="!projects.isRunning" @click="kill"
+              :title="projects.isRunning ? '紧急停止全部自主操作' : '项目未在运行——无需熔断'">熔断</button>
       <button class="small danger" :disabled="projects.isRunning"
               :title="projects.isRunning ? '运行中项目不可删除——请先熔断' : '彻底删除项目记录与工作区（不可恢复）'"
               @click="delProject">删除</button>
@@ -67,12 +75,24 @@ async function onSelect(id) {
   router.push('/workbench')
 }
 async function kill() {
-  const reason = prompt('熔断原因：') || '人工熔断'
+  // v8.3.5（用户实报）：prompt() 取消返回 null 与空串确认必须区分——
+  // 原 `prompt() || '人工熔断'` 把取消兜底为默认原因，取消等于确认（熔断误触发）
+  const input = prompt('熔断原因：')
+  if (input === null) return // 用户点击取消——不熔断
+  const reason = input.trim() || '人工熔断'
   try {
     await api(`/api/projects/${projects.currentId}/kill`, 'POST', { reason })
     session.showToast('已一键熔断')
     await projects.refresh()
   } catch (e) { session.showToast(e.message) }
+}
+// v8.3.1 P3：审批策略切换（POST policy——引擎联动放行存量待批工单，见 handlePolicy）
+async function setPolicy(policy) {
+  if (!projects.currentId) return
+  try {
+    await api(`/api/projects/${projects.currentId}/policy`, 'POST', { policy })
+    await projects.refresh()
+  } catch (e) { alert(e.message || '策略切换失败') }
 }
 // v5.3.5：彻底删除项目（记录+工作区）——两步确认，运行中禁用（后端同样拒绝）
 async function delProject() {

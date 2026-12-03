@@ -1,5 +1,6 @@
 <template>
   <div class="page">
+      <div class="pagehead"><h2>发现</h2><span class="sub">证据化结论 · 筛选状态写入地址栏</span></div>
     <div v-if="!projects.current" class="empty">选择项目后显示漏洞</div>
     <template v-else-if="!projects.detail">
       <div class="skeleton" style="height:150px;margin-bottom:14px"></div>
@@ -21,12 +22,12 @@
       <select v-model="sortKey" aria-label="排序方式">
         <option value="">排序：等级优先</option><option value="confidence">按置信度</option><option value="title">按标题</option><option value="stage">按阶段</option>
       </select>
-      <span class="chip">{{ shown.length }} / {{ (projects.detail?.findings || []).length }} 条</span>
+      <span class="chip count-chip num">{{ shown.length }} / {{ (projects.detail?.findings || []).length }} 条</span>
     </div>
 
     <!-- v5.3.6：漏洞名主行 + 折叠详情（默认全部收起）——折叠内：漏洞详细 / POC 展示 / 修复建议 -->
     <div v-if="!shown.length" class="empty f-card">{{ (projects.detail?.findings || []).length ? '当前筛选无匹配' : '暂无漏洞（record_finding 仅收录有证据支撑的漏洞）' }}</div>
-    <div v-for="f in shown" :key="f.id" class="f-card">
+    <div v-for="f in shown" :key="f.id" class="f-card" :class="f.severity === '高' ? 'hot' : (f.severity === '中' ? 'mid' : '')">
       <div class="f-head" role="button" tabindex="0" :aria-expanded="!!open[f.id]"
            @click="open[f.id] = !open[f.id]" @keydown.enter="open[f.id] = !open[f.id]" @keydown.space.prevent="open[f.id] = !open[f.id]">
         <span :class="'sev-' + f.severity">{{ f.severity }}</span>
@@ -66,11 +67,26 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { BarChart3 as ScatterChartIcon } from 'lucide-vue-next'
 import AppCard from '../components/ui/AppCard.vue'
 import AppChart from '../components/ui/AppChart.vue'
 import { projects } from '../stores/projects.js'
+
+// v8.4.0 T8：筛选状态持久化到 URL query——刷新/分享不丢
+function syncQuery() {
+  const u = new URL(window.location.href)
+  if (q.value) u.searchParams.set('q', q.value); else u.searchParams.delete('q')
+  if (sevF.value) u.searchParams.set('sev', sevF.value); else u.searchParams.delete('sev')
+  if (confF.value) u.searchParams.set('conf', confF.value); else u.searchParams.delete('conf')
+  window.history.replaceState({}, '', u)
+}
+function initFromQuery() {
+  const p = new URLSearchParams(window.location.search)
+  if (p.get('q')) q.value = p.get('q')
+  if (p.get('sev')) sevF.value = p.get('sev')
+  if (p.get('conf')) confF.value = p.get('conf')
+}
 
 // P1（用户定向调整）：等级 × 置信度矩阵=堆叠柱状图（x=等级，柱内按置信度堆叠，聚焦「高危且确证」）
 const SEVS = ['高', '中', '低', '信息']
@@ -78,6 +94,9 @@ const CONFS = ['确证', '疑似', '待查']
 const SEV_ORDER = { '高': 4, '中': 3, '低': 2, '信息': 1 }
 const CONF_ORDER = { '确证': 3, '疑似': 2, '待查': 1 }
 const q = ref(''); const sevF = ref(''); const confF = ref(''); const sortKey = ref('')
+// v8.4.0 T8：筛选变化同步 URL query（replaceState 不产生历史项）
+watch([q, sevF, confF], syncQuery)
+initFromQuery()
 const open = reactive({}) // v5.3.6：折叠态（默认全部收起）
 const shown = computed(() => {
   let fs = projects.detail?.findings || []
@@ -198,7 +217,7 @@ function parseBurp(ev) {
 <style scoped>
 .f-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
 .f-search{min-width:220px}
-.f-card{border:1px solid var(--border);border-radius:8px;background:var(--bg);margin-bottom:8px;overflow:hidden}
+.f-card{border:1px solid var(--border);border-radius:8px;background:var(--bg2);margin-bottom:10px;overflow:hidden}
 .f-head{display:flex;gap:8px;align-items:center;padding:9px 12px;cursor:pointer;user-select:none;flex-wrap:wrap}
 .f-head:hover{background:var(--bg3)}
 .f-head:focus-visible{outline:2px solid var(--accent2);outline-offset:-2px}

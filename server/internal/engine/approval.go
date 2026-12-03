@@ -2,15 +2,92 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
+	bolt "go.etcd.io/bbolt"
+
 	"jiutouniao/internal/events"
 	"jiutouniao/internal/store"
 )
+
+// approvalTTL v8.8.0 P0-03（方案 §4.2）：工单有效期——授权语境与参数可能随时变化，
+// 长效待批工单是「旧审批执行新语境动作」的旁路面（方案 §12.3 负向测试⑥）。
+const approvalTTL = 30 * time.Minute
+
+// approvalDigest P0-03（v9.4.0 方案 V1.0 §4.3 升级）：动作参数摘要——输入经规范化
+//（全角→半角、剥离空白、小写）后 SHA-256，规范化变体不产生不同摘要（绕过绑定面封堵）。
+func approvalDigest(stage, action, risk string) string {
+	norm := func(x string) string { return normCovText(x) }
+	h := sha256.Sum256([]byte(norm(stage) + "\x00" + norm(action) + "\x00" + norm(risk)))
+	return hex.EncodeToString(h[:])[:12]
+}
+
+// ConsumeApproval v9.4.0（方案 V1.0 §4.4 PEP-05）：审批消费原子扣减——bbolt 事务内
+// 校验 approved/expired/剩余次数并 CAS 扣减（并发消费同一工单最多一次成功）。
+// 返回空串=消费成功；非空=CONSUMED/EXPIRED/QUOTA_EXCEEDED 拒绝原因。
+func (a *Approver) ConsumeApproval(id string) string {
+	var errMsg string
+	_ = a.store.DB().Update(func(tx *bolt.Tx) error {
+		bkt := tx.Bucket([]byte("approvals"))
+		if bkt == nil {
+			errMsg = "APPROVAL_STORE_MISSING(fail-closed)"
+			return nil
+		}
+		raw := bkt.Get([]byte(id))
+		if raw == nil {
+			errMsg = "APPROVAL_NOT_FOUND"
+			return nil
+		}
+		var ap store.Approval
+		if err := json.Unmarshal(raw, &ap); err != nil {
+			errMsg = "APPROVAL_MALFORMED(fail-closed)"
+			return nil
+		}
+		if ap.Status != "approved" {
+			errMsg = "APPROVAL_CONSUMED(工单状态 " + ap.Status + "，禁止消费)"
+			return nil
+		}
+		if ap.ExpiresAt != nil && time.Now().After(*ap.ExpiresAt) {
+			errMsg = "APPROVAL_EXPIRED(工单已过期——恢复/重试须重新审批)"
+			return nil
+		}
+		maxN := ap.MaxExecutionCount
+		if maxN <= 0 {
+			maxN = 1
+		}
+		if ap.ExecutionCount >= maxN {
+			errMsg = fmt.Sprintf("APPROVAL_QUOTA_EXCEEDED(消费次数已耗尽 %d/%d)", ap.ExecutionCount, maxN)
+			return nil
+		}
+		ap.ExecutionCount++
+		data, merr := json.Marshal(&ap)
+		if merr != nil {
+			errMsg = "APPROVAL_MALFORMED(fail-closed)"
+			return nil
+		}
+		errMsg = ""
+		return bkt.Put([]byte(id), data)
+	})
+	return errMsg
+}
+
+// approvalAuthVersion P0-03：授权版本快照——范围+ROE 确认时点+执行档任一变化即新版本，
+// 旧版本语境下签发的待批工单随版本切换失效（InvalidatePendingOnAuthChange）。
+func approvalAuthVersion(st *store.Store, projectID string) string {
+	p, err := st.GetProject(projectID)
+	if err != nil {
+		return "unknown"
+	}
+	h := sha256.Sum256([]byte(p.Scope + "\x00" + p.ROEAcknowledgedAt + "\x00" + p.ExecutionProfile + "\x00" + p.Target))
+	return hex.EncodeToString(h[:])[:12]
+}
 
 // Approver 审批矩阵执行器：L0 自动放行（仅留证据）；L1/L2 生成待批工单后
 // 按审批策略走「人工批准」或「自动批准」两条路径——两者均落库留痕
@@ -29,6 +106,13 @@ type Approver struct {
 	engL2Total    int
 	engL2Win      map[string][]time.Time // projectID -> 窗口内 L2 裁决时间戳
 	engL2TotalN   map[string]int         // projectID -> L2 裁决总数
+
+	// v8.2.0 R1（三视角审计）：与 config 侧 FORBIDDEN/HighRisk 特征库同源的裁决前置匹配——
+	// 分级漏报（被误判 L1/L2 的破坏性命令）在 engine 档自动批准前被同源特征兜住，
+	// 防线不再依赖"分级正则恰好命中"。
+	guardMu        sync.Mutex
+	guardForbidden []*regexp.Regexp
+	guardHighRisk  []*regexp.Regexp
 
 	mu      sync.Mutex
 	waiters map[string]chan string   // approvalID -> 决策通道
@@ -69,6 +153,25 @@ func (a *Approver) SetWaitTimeout(sec int) {
 	if sec > 0 {
 		a.waitTimeout = time.Duration(sec) * time.Second
 	}
+}
+
+// SetGuardPatterns 注入与 config.json 同源的 FORBIDDEN/HighRisk 特征库（v8.2.0 R1：
+// main.go 装配时接线 cfg.Guard.Forbidden/HighRisk——applyDefaults 后即生效清单）。
+// 未注入（空）时裁决行为与旧版完全一致。非法正则跳过，与 Executor compile 口径一致。
+func (a *Approver) SetGuardPatterns(forbidden, highRisk []string) {
+	compile := func(pats []string) []*regexp.Regexp {
+		var out []*regexp.Regexp
+		for _, p := range pats {
+			if re, err := regexp.Compile(p); err == nil {
+				out = append(out, re)
+			}
+		}
+		return out
+	}
+	a.guardMu.Lock()
+	a.guardForbidden = compile(forbidden)
+	a.guardHighRisk = compile(highRisk)
+	a.guardMu.Unlock()
 }
 
 // policyFor 取项目审批策略：项目字段 > 全局默认。
@@ -136,7 +239,14 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 		Risk:      risk,
 		Status:    "pending",
 		Mode:      "manual",
+		// v8.8.0 P0-03（方案 §4.2）：签发即绑定参数摘要/授权版本/有效期——变参=新摘要=新工单，
+		// 授权版本变化联动失效，过期批准拒绝（Decide）。默认单次审批口径（MaxExecutionCount=1）。
+		ActionDigest:      approvalDigest(stage, action, risk),
+		AuthVersion:       approvalAuthVersion(a.store, projectID),
+		MaxExecutionCount: 1,
 	}
+	exp := time.Now().Add(approvalTTL)
+	ap.ExpiresAt = &exp
 	id, err := a.store.AddApproval(ap)
 	if err != nil {
 		return "", err
@@ -156,6 +266,20 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 		return "auto-approved", nil
 	}
 
+	// v9.2.1（方案 §6.3 卡门旁路修复）：redteam 档高影响类动作在预批准/自动批准路径前
+	// 须持有效任务卡（项目级开关不等于逐任务授权）。
+	if gerr := a.rtCardGateForRequest(projectID, action); gerr != nil {
+		now := time.Now()
+		ap.Mode = "auto"
+		ap.Status = "rejected"
+		ap.DecidedAt = &now
+		ap.DecidedBy = "rt-card-gate"
+		if serr := a.store.SaveApproval(ap); serr == nil {
+			a.bus.Publish(projectID, "approval", ap)
+		}
+		a.logStream(projectID, stage, "⛔ "+gerr.Error())
+		return "", gerr
+	}
 	// v6.0.0（用户决策③）：预批准路径——none（默认）/all（全通过：含提权/横向及后续新增类别）/类别列表。
 	// 语义边界：预批只自动签「人工核签」环节；governanceGates（执行档/ROE 写门/范围门）在本函数
 	// 被调用之前已确定性执行——被门拦下的动作到不了审批，预批一个都绕不过。
@@ -170,10 +294,7 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 				return "", err
 			}
 			a.bus.Publish(projectID, "approval", ap)
-			a.bus.Publish(projectID, "log", map[string]string{
-				"level": "info", "stage": stage,
-				"text": fmt.Sprintf("⚙ 预批准自动通过 [%s]（pre_approved=%s）：%s", risk, pa, firstLineText(action)),
-			})
+			a.logStream(projectID, stage, fmt.Sprintf("⚙ 预批准自动通过 [%s]（pre_approved=%s）：%s", risk, pa, firstLineText(action)))
 			return "auto-approved", nil
 		}
 	}
@@ -185,14 +306,15 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 		ap.Status = "approved"
 		ap.DecidedAt = &now
 		ap.DecidedBy = "auto-policy"
+		// v9.5.1（方案 V1.0 §4.4 B2）：批准即原子消费——工单单次语义落为真实状态。
+		ap.ExecutionCount = 1
 		if err := a.store.SaveApproval(ap); err != nil {
 			return "", err
 		}
+		// v9.7.0（方案 V1.1 §4.5 D7）：配额扣减迁移到批准后（拒绝/超时零消耗）。
+		a.consumeRTCardIfApplicable(projectID, action, stage)
 		a.bus.Publish(projectID, "approval", ap)
-		a.bus.Publish(projectID, "log", map[string]string{
-			"level": "info", "stage": stage,
-			"text": fmt.Sprintf("⚙ 已自动批准 [%s]（策略=%s）：%s", risk, policy, firstLineText(action)),
-		})
+		a.logStream(projectID, stage, fmt.Sprintf("⚙ 已自动批准 [%s]（策略=%s，单次消费）：%s", risk, policy, firstLineText(action)))
 		return "auto-approved", nil
 	}
 
@@ -212,10 +334,7 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 				return "", err
 			}
 			a.bus.Publish(projectID, "approval", ap)
-			a.bus.Publish(projectID, "log", map[string]string{
-				"level": "info", "stage": stage,
-				"text": fmt.Sprintf("🤖 引擎裁决批准 [%s]（engine 档，%s）：%s", risk, why, firstLineText(action)),
-			})
+			a.logStream(projectID, stage, fmt.Sprintf("引擎裁决批准 [%s]（engine 档，%s）：%s", risk, why, firstLineText(action)))
 			return "auto-approved", nil
 		}
 		ap.Mode = "auto"
@@ -226,19 +345,13 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 			return "", err
 		}
 		a.bus.Publish(projectID, "approval", ap)
-		a.bus.Publish(projectID, "log", map[string]string{
-			"level": "warn", "stage": stage,
-			"text": fmt.Sprintf("⛔ 引擎裁决拒绝 [%s]（engine 档，%s）：%s", risk, why, firstLineText(action)),
-		})
+		a.logStream(projectID, stage, fmt.Sprintf("⛔ 引擎裁决拒绝 [%s]（engine 档，%s）：%s", risk, why, firstLineText(action)))
 		return "", fmt.Errorf("引擎裁决拒绝 [%s]（engine 档，原因码 %s）——请改为存在性证明/最小影响形态（无害回显/随机标记/受控 OOB/计数哈希），或拆分为只读步骤后重试；详见自主决策账本", risk, why)
 	}
 
 	// 人工批准路径：通知并阻塞等待决策。
 	a.bus.Publish(projectID, "approval", ap)
-	a.bus.Publish(projectID, "log", map[string]string{
-		"level": "warn", "stage": stage,
-		"text": fmt.Sprintf("待人工审批 [%s] %s：%s", risk, "高危操作", action),
-	})
+	a.logStream(projectID, stage, fmt.Sprintf("待人工审批 [%s] %s：%s", risk, "高危操作", action))
 
 	ch := make(chan string, 1)
 	kill, _ := a.register(projectID, id, ch)
@@ -272,6 +385,61 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 	}
 }
 
+
+// rtCardGateForRequest v9.2.1（方案 §6.3 卡门旁路修复）：Request 的自动批准路径
+//（all 策略/预批准档）在 redteam 档下对高影响类动作同样须持有效任务卡——项目级开关
+// 不等于逐任务授权（红队模式不等于关闭限制）。production_safe 档与 manual 策略不经此门。
+
+// consumeRTCardIfApplicable v9.7.0（方案 V1.1 §4.5 D7）：批准后按动作类别扣红队卡配额
+//（manual 批准路径与 auto 路径共用；拒绝/超时零消耗）。
+func (a *Approver) consumeRTCardIfApplicable(projectID, action, stage string) {
+	if o_profileOfProject(a.store, projectID) != "redteam" {
+		return
+	}
+	category := rtActionCategory(action)
+	if category == "" || strings.HasPrefix(strings.TrimSpace(action), "红队授权任务卡") {
+		return
+	}
+	if card, merr := matchRedTeamAuth(a.store, projectID, RTActionRequest{
+		Category: category, Targets: extractActionTargets(action),
+		ActionDigest: extractActionDigest(action), ImpactLevel: extractImpactLevel(action),
+		ActionText: action,
+	}); merr == "" && card != nil {
+		if errTxt := ConsumeRedTeamCard(a.store, projectID, card.ID); errTxt != "" {
+			a.logStream(projectID, stage, "⚠ 红队卡配额扣减失败："+errTxt)
+		}
+	}
+}
+
+// o_profileOfProject 项目执行档查询（Approver 侧无 GetProject 缓存）。
+func o_profileOfProject(st *store.Store, projectID string) string {
+	if p, err := st.GetProject(projectID); err == nil {
+		return o_profileOf(p.ExecutionProfile)
+	}
+	return "production_safe"
+}
+
+func (a *Approver) rtCardGateForRequest(projectID, action string) error {
+	p, err := a.store.GetProject(projectID)
+	if err != nil || o_profileOf(p.ExecutionProfile) != "redteam" {
+		return nil
+	}
+	category := rtActionCategory(action)
+	if category == "" || strings.HasPrefix(strings.TrimSpace(action), "红队授权任务卡") {
+		return nil
+	}
+	// v9.7.0（方案 V1.1 §4.5 D7）：预检查不消费——配额扣减迁移到 Request 批准后
+	//（人工拒绝/超时不再消耗配额；预留=批准即扣，拒绝=零消耗）。
+	if _, readErr := matchRedTeamAuth(a.store, projectID, RTActionRequest{
+		Category: category, Targets: extractActionTargets(action),
+		ActionDigest: extractActionDigest(action), ImpactLevel: extractImpactLevel(action),
+		ActionText: action,
+	}); readErr != "" {
+		return fmt.Errorf("%s——红队模式不等于关闭限制（§6.3）：record_rt_card 建卡并经审批批准后重试，或拆分为只读/存在性证明形态", readErr)
+	}
+	return nil
+}
+
 // engineL2QuotaOK engine 档 L2 配额检查（10 分钟滑窗 + 项目总数；超限 fail-closed 拒绝）。
 func (a *Approver) engineL2QuotaOK(projectID string) (bool, string) {
 	a.engMu.Lock()
@@ -298,7 +466,15 @@ func (a *Approver) engineL2QuotaOK(projectID string) (bool, string) {
 	return true, ""
 }
 
-// engine 硬拒语义（全档位通用——数据破坏/驻留类即使 isolated_lab 也不放行，对齐清理铁律）。
+// logStream v8.3.1 核对轮（API 契约审计）：审批域日志统一落库拿 seq 再推送——
+// 原 7 处裸 Publish(map[string]string) 无 seq/ts 且不落库，破坏前端 seq 去重契约
+//（stream.js 以 seq 为双通道权威去重键）且刷新即消失（与引擎 o.log 口径对齐）。
+func (a *Approver) logStream(projectID, stage, text string) {
+	seq, _ := a.store.AddStream(projectID, &store.StreamRecord{Kind: "log", Stage: stage, Text: text})
+	a.bus.Publish(projectID, "log", map[string]any{"stage": stage, "text": text, "ts": time.Now().Format("15:04:05"), "seq": seq})
+}
+
+// engine 硬拒语义（全档位通用——数据破坏/驻留类即使 redteam 也不放行，对齐清理铁律）。
 var engineHardDeny = []string{
 	`(?i)delete\s+from`, `(?i)update\s+["']?\w+["']?\s+set`, `(?i)insert\s+into`,
 	`(?i)drop\s+(table|database)`, `(?i)truncate\s+(table\s+)?`,
@@ -318,11 +494,39 @@ var engineExistenceProof = []string{
 
 // engineAdjudicate engine 档核心裁决（方案 §3.5）：
 // L1 → 放行（治理九门/profile 前置已拦截，能到审批的最小影响写可自动执行）；
-// L2 → isolated_lab 档：硬拒语义之外放行（完整 PoC 链 + 快照回滚兜底）；
+// L2 → redteam 档（v8.0.0，原 isolated_lab 改造）：硬拒语义之外放行（完整攻击链 + 逐项审批留痕 + 登记移交）；
 //
 //	production_safe 档：仅放行「存在性证明语义」命中的动作，其余 fail-closed 拒绝
 //	（原因码 L2_NOT_EXISTENCE_PROOF——模型应改为无害回显/随机标记/受控 OOB 形态）。
+//
+// o_profileOf v8.0.0：执行档等价映射（approval 侧无 orchestrator——与 engine.profileOf 同源：
+// isolated_lab→redteam / production_safe_scan→production_safe / 未知→production_safe）。
+func o_profileOf(ep string) string {
+	switch strings.ToLower(strings.TrimSpace(ep)) {
+	case "redteam", "isolated_lab":
+		return "redteam"
+	default:
+		return "production_safe"
+	}
+}
+
 func (a *Approver) engineAdjudicate(projectID, action, risk string) (string, string) {
+	// v8.2.0 R1（三视角审计·红队 R1）：同源特征库前置匹配——config 侧 FORBIDDEN/HighRisk
+	// 正则在裁决入口统一扫描（L1/L2 一体、redteam/production_safe 全档位），
+	// 分级漏报不再依赖 engineHardDeny 13 条迷你清单兜底。
+	a.guardMu.Lock()
+	gf, gh := a.guardForbidden, a.guardHighRisk
+	a.guardMu.Unlock()
+	for _, re := range gf {
+		if re.MatchString(action) {
+			return "denied", "GUARD_PATTERN(FORBIDDEN)"
+		}
+	}
+	for _, re := range gh {
+		if re.MatchString(action) {
+			return "denied", "GUARD_PATTERN(HIGH_RISK)"
+		}
+	}
 	// v7.1.0 核对修复（逐项核对审计①）：L1 自动批准同样过硬拒语义扫描——分级正则
 	// （Forbidden/HighRisk）之外的漏网写语义在此兜底，清理铁律不变式对 L1/L2 一体生效。
 	for _, re := range engineHardDeny {
@@ -342,11 +546,29 @@ func (a *Approver) engineAdjudicate(projectID, action, risk string) (string, str
 		}
 	}
 	profile := "production_safe"
-	if p, err := a.store.GetProject(projectID); err == nil && p.ExecutionProfile == "isolated_lab" {
-		profile = "isolated_lab"
+	if p, err := a.store.GetProject(projectID); err == nil {
+		if pp := o_profileOf(p.ExecutionProfile); pp == "redteam" {
+			profile = "redteam"
+		}
 	}
-	if profile == "isolated_lab" {
-		return "approved", "ENGINE_L2_ISOLATED_LAB"
+	if profile == "redteam" {
+		// v9.2.0（方案 §6.3）：红队任务卡门——高影响类动作须持有效任务卡（红队模式不等于
+		// 关闭限制；持久化/横向/高影响动作必须是显式的独立授权任务）。非高影响类照旧放行。
+		// v9.7.0 D7：预检查不消费；批准分支消费配额（拒绝/超时零消耗）。
+		if category := rtActionCategory(action); category != "" && !strings.HasPrefix(strings.TrimSpace(action), "红队授权任务卡") {
+			card, readErr := matchRedTeamAuth(a.store, projectID, RTActionRequest{
+				Category: category, Targets: extractActionTargets(action),
+				ActionDigest: extractActionDigest(action), ImpactLevel: extractImpactLevel(action),
+				ActionText: action,
+			})
+			if readErr != "" {
+				return "denied", readErr + "——红队模式不等于关闭限制：record_rt_card 建卡并经审批批准后重试，或拆分为只读/存在性证明形态"
+			}
+			if errTxt := ConsumeRedTeamCard(a.store, projectID, card.ID); errTxt != "" {
+				return "denied", errTxt + "（fail-closed）"
+			}
+		}
+		return "approved", "ENGINE_L2_REDTEAM"
 	}
 	for _, kw := range engineExistenceProof {
 		if strings.Contains(action, kw) {
@@ -373,6 +595,26 @@ func (a *Approver) Decide(id string, approve bool, by string) error {
 	if ap.Status != "pending" {
 		return fmt.Errorf("工单已处理")
 	}
+	// v8.8.0 P0-03（方案 §12.3 负向测试⑥）：审批过期拒绝——有效期已过的工单不得再批准
+	//（授权语境与参数可能已变化），状态置 expired 留审计，模型走重新提审路径。
+	if ap.ExpiresAt != nil && time.Now().After(*ap.ExpiresAt) {
+		now := time.Now()
+		ap.Mode = "manual"
+		ap.Status = "expired"
+		ap.DecidedAt = &now
+		ap.DecidedBy = by + "（过期拒绝）"
+		if err := a.store.SaveApproval(ap); err != nil {
+			return err
+		}
+		a.mu.Lock()
+		if ch, ok := a.waiters[id]; ok {
+			ch <- "rejected"
+		}
+		a.mu.Unlock()
+		a.bus.Publish(ap.ProjectID, "approval", ap)
+		a.logStream(ap.ProjectID, ap.Stage, fmt.Sprintf("⛔ 工单 %s 已过期（有效期 %s），批准被拒绝——参数或授权语境可能已变化，请重新提交审批", id, ap.ExpiresAt.Format("15:04:05")))
+		return fmt.Errorf("工单已过期（审批有效期已过）——参数或授权语境可能已变化，须重新提交审批")
+	}
 	now := time.Now()
 	ap.Mode = "manual"
 	if approve {
@@ -385,6 +627,20 @@ func (a *Approver) Decide(id string, approve bool, by string) error {
 	if err := a.store.SaveApproval(ap); err != nil {
 		return err
 	}
+	// v9.2.0（方案 §6.3）：红队任务卡工单联动——批准即激活卡（对应类 L2 动作放行），
+	// 拒绝即撤销卡（重新建卡须调整授权范围）。kind=rt_card 绑定卡 ID（Target）。
+	if ap.Kind == "rt_card" && strings.TrimSpace(ap.Target) != "" {
+		if card, cerr := a.store.GetRedTeamTask(ap.ProjectID, ap.Target); cerr == nil &&
+			card.Status == "pending_approval" {
+			if approve {
+				card.Status = "active"
+			} else {
+				card.Status = "cancelled"
+			}
+			_ = a.store.UpsertRedTeamTask(card)
+			a.logStream(ap.ProjectID, ap.Stage, fmt.Sprintf("🟥 红队任务卡 %s 联动 → %s（工单 %s）", card.ID, card.Status, ap.ID))
+		}
+	}
 	a.mu.Lock()
 	if ch, ok := a.waiters[id]; ok {
 		if approve {
@@ -395,11 +651,41 @@ func (a *Approver) Decide(id string, approve bool, by string) error {
 	}
 	a.mu.Unlock()
 	a.bus.Publish(ap.ProjectID, "approval", ap)
-	a.bus.Publish(ap.ProjectID, "log", map[string]string{
-		"level": "info", "stage": ap.Stage,
-		"text": fmt.Sprintf("✔ 人工%s [%s] 工单 %s（决策人 %s）", map[bool]string{true: "批准", false: "拒绝"}[approve], ap.Risk, id, by),
-	})
+	a.logStream(ap.ProjectID, ap.Stage, fmt.Sprintf("✔ 人工%s [%s] 工单 %s（决策人 %s）", map[bool]string{true: "批准", false: "拒绝"}[approve], ap.Risk, id, by))
 	return nil
+}
+
+// InvalidatePendingOnAuthChange v8.8.0 P0-03（方案 §4.2）：授权版本变化联动——范围扩展、
+// ROE 红线确认、执行档切换都会改变授权语境；旧语境下签发的待批工单在此刻全部确定性失效
+//（参数摘要与授权版本绑定在工单上，恢复执行须重新提审）。返回失效工单数。
+func (a *Approver) InvalidatePendingOnAuthChange(projectID, reason string) int {
+	pending, err := a.store.ListApprovals(projectID)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	now := time.Now()
+	for _, ap := range pending {
+		if ap.Status != "pending" {
+			continue
+		}
+		ap.Mode = "auto"
+		ap.Status = "cancelled"
+		ap.DecidedAt = &now
+		ap.DecidedBy = "auth-version-change(" + reason + ")"
+		if err := a.store.SaveApproval(ap); err != nil {
+			continue
+		}
+		a.mu.Lock()
+		if ch, ok := a.waiters[ap.ID]; ok {
+			ch <- "rejected"
+		}
+		a.mu.Unlock()
+		a.bus.Publish(projectID, "approval", ap)
+		a.logStream(projectID, ap.Stage, fmt.Sprintf("✖ 授权版本变化失效 [%s] 工单 %s（%s）——须重新提审", ap.Risk, ap.ID, reason))
+		n++
+	}
+	return n
 }
 
 // CancelProject 熔断：广播取消并关闭该项目全部待批工单。
@@ -440,10 +726,7 @@ func (a *Approver) ApprovePending(projectID, by string) int {
 		}
 		a.mu.Unlock()
 		a.bus.Publish(projectID, "approval", ap)
-		a.bus.Publish(projectID, "log", map[string]string{
-			"level": "info", "stage": ap.Stage,
-			"text": fmt.Sprintf("⚙ 策略变更联动放行 [%s] 工单 %s（%s）", ap.Risk, ap.ID, by),
-		})
+		a.logStream(projectID, ap.Stage, fmt.Sprintf("⚙ 策略变更联动放行 [%s] 工单 %s（%s）", ap.Risk, ap.ID, by))
 		n++
 	}
 	return n

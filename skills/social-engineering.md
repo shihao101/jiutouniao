@@ -33,7 +33,7 @@ tags: 社工,钓鱼,红队,现场,授权,s2,s6
 
 ## Execution Profile 标注（v5.3.2）
 
-- **Lab Only**：beacon 载荷/凭据收集页部署——仅 isolated_lab 或授权书明确列出的演练窗口；
+- **Red Team Only**：beacon 载荷/凭据收集页部署——仅 redteam 或授权书明确列出的演练窗口；
 - **production_safe**：只做画像与基础设施就绪检查；
 - 一键熔断语义：演练相关全部基建即时下线；收集数据按授权约定时限销毁（销毁留证）。
 

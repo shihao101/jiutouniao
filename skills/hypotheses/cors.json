@@ -1,0 +1,9 @@
+{
+ "class": "CORS",
+ "density_min": 0.8,
+ "families": [
+  "Origin反射",
+  "任意Origin放行",
+  "凭证组合与Vary校验"
+ ]
+}

@@ -51,7 +51,7 @@ grep -r "NSPrivacyAccessedAPIType\|NSPrivacyCollectedData" evidence/d8-manifest.
 ## 四、Execution Profile 标注
 
 - production_safe（默认）：全部以测试数据与经授权设备；差分重打包仅限测试包；真实用户数据不是验证目标。
-- isolated_lab：可完整演练同意路径与撤回路径链（含 SDK 服务端 mock 接收端）。
+- redteam：可完整演练同意路径与撤回路径链（含 SDK 服务端 mock 接收端）。
 
 ## 五、产出对接
 

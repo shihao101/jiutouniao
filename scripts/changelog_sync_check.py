@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""更新记录同源校验门（CHANGELOG.md ↔ web-app/src/pages/ChangelogPage.vue）。
+"""更新记录同源校验门（CHANGELOG.md ↔ web-app/src/data/changelog.js）。
 
 单一事实源口径（CHANGELOG.md 头部）：
   「与 Web 控制台『更新记录』页同源」+「每次发版必须递增 version.go 的 App 常量并在两处补记录」。
@@ -18,7 +18,10 @@ import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 MD = os.path.join(ROOT, "CHANGELOG.md")
-VUE = os.path.join(ROOT, "web-app", "src", "pages", "ChangelogPage.vue")
+# v8.4.1 I4：更新记录数据外置到 data/changelog.js；页面仅渲染。回退兼容旧路径。
+VUE = os.path.join(ROOT, "web-app", "src", "data", "changelog.js")
+if not os.path.isfile(VUE):
+    VUE = os.path.join(ROOT, "web-app", "src", "pages", "ChangelogPage.vue")
 VER = os.path.join(ROOT, "server", "internal", "version", "version.go")
 
 VER_HEAD = re.compile(r"^## (v[\d.]+(?:-v[\d.]+)?) · (\d{4}-\d{2}-\d{2})\s*$", re.M)

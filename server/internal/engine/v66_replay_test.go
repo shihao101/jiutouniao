@@ -57,7 +57,7 @@ func TestV66ReplayHistoricalProjects(t *testing.T) {
 		} else {
 			fail4++
 			if true { // v6.6.0 回放打印全集
-				t.Logf("将拦截 %s（targets=%d）:%s", p.ID, len(splitProjectTargets(p)), strings.Join(issues[:minInt(2,len(issues))], " | "))
+				t.Logf("将拦截 %s（targets=%d）:%s", p.ID, len(splitProjectTargets(p)), strings.Join(issues[:minInt(2, len(issues))], " | "))
 			}
 		}
 		// ① 授权门（历史项目全部 authorized=true → 应放行）
@@ -72,7 +72,12 @@ func TestV66ReplayHistoricalProjects(t *testing.T) {
 	_ = shadowBlocks
 }
 
-func minInt(a, b int) int { if a < b { return a }; return b }
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
 
 // backfillDir 环境变量可切换回放库副本（默认隔离副本；补录副本走 V66_BACKFILL=1）
 func backfillDir() string {

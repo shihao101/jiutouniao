@@ -3,7 +3,7 @@
  "generated": "2026-11-14",
  "description": "机器可读技能清单（v5.3.2：gen_skill_manifest.py 单源生成——aliases/depends_on/handoff_to/stage_fit/lab_only 全量结构化，引擎 SkillRegistry 消费；重新生成请跑 scripts/gen_skill_manifest.py）",
  "route_file": "skills/00-router.md",
- "count": 146,
+ "count": 153,
  "skills": [
   {
    "id": "00-router",
@@ -33,6 +33,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "7b912c6c2357",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -57,6 +90,39 @@
    "stage_fit": [
     "s6"
    ],
+   "content_digest": "b6b157c8853c",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -81,6 +147,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "41a40dd6db01",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -102,6 +201,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "4f46819f4495",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -132,6 +264,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "b43fb07bd5a0",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -162,6 +327,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "6b4195c83a5f",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -182,6 +380,39 @@
    "stage_fit": [
     "specB1"
    ],
+   "content_digest": "4d979d8f6517",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -204,6 +435,39 @@
     "s4",
     "specB1"
    ],
+   "content_digest": "122b1bf6c15e",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -241,6 +505,39 @@
     "s4",
     "specB1"
    ],
+   "content_digest": "3e6a47440056",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -265,6 +562,39 @@
     "s4",
     "specB1"
    ],
+   "content_digest": "8bbed8717d9e",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -289,6 +619,39 @@
     "specB1",
     "specB2"
    ],
+   "content_digest": "4410f4a99949",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -325,6 +688,39 @@
     "s4",
     "specB1"
    ],
+   "content_digest": "6558cc37c5aa",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -343,6 +739,39 @@
    "stage_fit": [
     "specB1"
    ],
+   "content_digest": "cae6bc8eff80",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -358,8 +787,42 @@
     "behavior"
    ],
    "depends_on": [
-    "browser-auth"
+    "browser-auth",
+    "closed-site-playbook"
    ],
+   "content_digest": "523d6debbafe",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -386,6 +849,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "21227f8e979c",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -410,6 +906,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "032b454a1fb1",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -432,7 +961,8 @@
    ],
    "depends_on": [
     "api-field-exposure",
-    "api-idor"
+    "api-idor",
+    "spa-auth-detection"
    ],
    "handoff_to": [
     "evidence-standard"
@@ -440,6 +970,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "76dfcac001f6",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -470,6 +1033,39 @@
     "s7",
     "s8"
    ],
+   "content_digest": "e05ed3a55ac8",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -496,6 +1092,39 @@
     "s5",
     "s6"
    ],
+   "content_digest": "6f44cdae07fe",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -515,6 +1144,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "004a14a174d2",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -531,6 +1193,39 @@
    "stage_fit": [
     "s6"
    ],
+   "content_digest": "b45e58618212",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -547,6 +1242,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "d352ad82a09b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -568,6 +1296,39 @@
     "s5",
     "s6"
    ],
+   "content_digest": "23bf7ceec044",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -591,6 +1352,94 @@
     "s5",
     "s6"
    ],
+   "content_digest": "024d6498c73d",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
+   "execution_profile_default": "production_safe"
+  },
+  {
+   "id": "channel-first",
+   "file": "skills/channel-first.md",
+   "title": "\"通道先行（Channel-First 通道路由表与升级触发器）\"",
+   "tags": [
+    "通道",
+    "出口",
+    "代理",
+    "升级",
+    "快照复放",
+    "exit-pool",
+    "channel-snapshot",
+    "阻断",
+    "s1",
+    "s4"
+   ],
+   "stage_fit": [
+    "s1",
+    "s4"
+   ],
+   "content_digest": "0496b3b980ee",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -616,6 +1465,39 @@
     "s5",
     "s6"
    ],
+   "content_digest": "909229a3d9bf",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -641,6 +1523,39 @@
    "stage_fit": [
     "s7"
    ],
+   "content_digest": "78690f797636",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -659,6 +1574,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "4ed3cc445f0b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -676,6 +1624,39 @@
    "depends_on": [
     "payload-mutation-algebra"
    ],
+   "content_digest": "5df7953082c9",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -697,6 +1678,39 @@
     "s4",
     "s6"
    ],
+   "content_digest": "a29c09176680",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -725,6 +1739,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "b6f64d4b5a34",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -744,6 +1791,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "c84e3d87c2fa",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -760,6 +1840,99 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "d1b79a9f68e7",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
+   "execution_profile_default": "production_safe"
+  },
+  {
+   "id": "credential-extraction",
+   "file": "skills/credential-extraction.md",
+   "title": "凭据提取与身份串联（JS API Key 泄露 / 云元数据链 / SQLi 凭据回登 / CI 泄露 / MITM 提取）",
+   "tags": [
+    "凭据",
+    "API Key",
+    "云元数据",
+    "SSRF",
+    "SQLi",
+    "CI 泄露",
+    "MITM",
+    "密码破解",
+    "身份获取",
+    "红队",
+    "s4",
+    "s5"
+   ],
+   "depends_on": [
+    "session-state-chain"
+   ],
+   "stage_fit": [
+    "s4",
+    "s5"
+   ],
+   "content_digest": "e543e5ebfd1b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -778,6 +1951,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "a4f690dd5776",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -801,6 +2007,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "740145f9cd4b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -819,6 +2058,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "b253c62e5fea",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -833,7 +2105,8 @@
     "nvd",
     "s2",
     "s3",
-    "s4"
+    "s4",
+    "s5"
    ],
    "aliases": [
     "cve",
@@ -846,8 +2119,42 @@
    "stage_fit": [
     "s2",
     "s3",
-    "s4"
+    "s4",
+    "s5"
    ],
+   "content_digest": "d16ad6a974e9",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -871,6 +2178,39 @@
    "stage_fit": [
     "s6"
    ],
+   "content_digest": "d2f034719ece",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -885,15 +2225,50 @@
     "CI",
     "侦察",
     "s2",
-    "s4"
+    "s4",
+    "specW"
    ],
    "depends_on": [
     "devops-exposed"
    ],
    "stage_fit": [
     "s2",
-    "s4"
+    "s4",
+    "specW"
    ],
+   "content_digest": "df0555112b66",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -915,6 +2290,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "d797d705861a",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -935,6 +2343,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "04a3cfbee4f8",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -961,6 +2402,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "33f459f9a60a",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -989,6 +2463,39 @@
     "s3",
     "s4"
    ],
+   "content_digest": "528418d549e9",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1014,6 +2521,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "27e591d78da9",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1040,6 +2580,39 @@
     "s6",
     "s8"
    ],
+   "content_digest": "bc3b67fd485c",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1060,6 +2633,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "e3fbbb3a7d3e",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1081,6 +2687,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "611eef225170",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1107,6 +2746,39 @@
     "s2",
     "s3"
    ],
+   "content_digest": "bdb2a068a962",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1119,12 +2791,47 @@
     "retire.js",
     "sourcemap",
     "s2",
-    "s4"
+    "s4",
+    "specW"
    ],
    "stage_fit": [
     "s2",
-    "s4"
+    "s4",
+    "specW"
    ],
+   "content_digest": "980c0e2655fe",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1153,6 +2860,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "9b8f01d71ba8",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -1186,6 +2926,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "e68ac6569d10",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -1209,8 +2982,42 @@
     "边界"
    ],
    "depends_on": [
-    "api-idor"
+    "api-idor",
+    "closed-site-playbook"
    ],
+   "content_digest": "97bcad5a977b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1235,6 +3042,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "c226d3fd434a",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1254,6 +3094,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "87a56f4b6f7b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1286,6 +3159,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "7320a5af5b5a",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1304,6 +3210,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "a4a7c5e1b30a",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1325,6 +3264,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "a132dc9c124e",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1347,6 +3319,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "e586b8c877b8",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -1374,6 +3379,39 @@
    "stage_fit": [
     "s3"
    ],
+   "content_digest": "5dfdd9b26dd0",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1410,6 +3448,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "dcfcf6507b85",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -1434,6 +3505,7 @@
    ],
    "depends_on": [
     "browser-auth",
+    "credential-extraction",
     "injection-points",
     "observable-degradation",
     "osint-leak-intel",
@@ -1447,6 +3519,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "ea380927afb6",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1468,6 +3573,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "78ff0cc54566",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1496,6 +3634,39 @@
     "s3",
     "s4"
    ],
+   "content_digest": "c7b7f66aa640",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1519,6 +3690,39 @@
    "stage_fit": [
     "s3"
    ],
+   "content_digest": "e5f73941766b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1537,6 +3741,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "0b223d0214d9",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1560,6 +3797,39 @@
     "s4",
     "s6"
    ],
+   "content_digest": "015655356cb6",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1573,16 +3843,49 @@
     "情报",
     "s2",
     "s3",
-    "s1"
+    "s4"
    ],
    "depends_on": [
     "frontend-sca"
    ],
    "stage_fit": [
-    "s1",
     "s2",
-    "s3"
+    "s3",
+    "s4"
    ],
+   "content_digest": "e1f256f37836",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1602,6 +3905,39 @@
    "stage_fit": [
     "s6"
    ],
+   "content_digest": "ec4ed05b87e9",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1634,6 +3970,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "e2e6e7be28fa",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -1657,6 +4026,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "6baa3b728131",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1681,7 +4083,8 @@
     "waf挑战"
    ],
    "depends_on": [
-    "channel-snapshot"
+    "channel-snapshot",
+    "closed-site-playbook"
    ],
    "handoff_to": [
     "channel-snapshot"
@@ -1691,6 +4094,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "68b0db555022",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1713,6 +4149,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "a9c40693a001",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1734,6 +4203,39 @@
     "s4",
     "s6"
    ],
+   "content_digest": "95c46de40696",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1754,6 +4256,39 @@
    "stage_fit": [
     "s6"
    ],
+   "content_digest": "ff72b3c9e97a",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1790,6 +4325,39 @@
     "s4",
     "specA"
    ],
+   "content_digest": "91dbec1214ea",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -1831,6 +4399,39 @@
     "s4",
     "specA"
    ],
+   "content_digest": "73af398663f9",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -1848,10 +4449,46 @@
     "s4",
     "a"
    ],
+   "depends_on": [
+    "llm-top10"
+   ],
    "stage_fit": [
     "s4",
     "specA"
    ],
+   "content_digest": "20b60e07fc25",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1892,6 +4529,39 @@
     "s4",
     "specA"
    ],
+   "content_digest": "06cadb6d20db",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -1910,12 +4580,46 @@
     "a"
    ],
    "depends_on": [
+    "llm-top10",
     "rag-attack"
    ],
    "stage_fit": [
     "s4",
     "specA"
    ],
+   "content_digest": "cdfc19c2b25f",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1929,9 +4633,45 @@
     "提示注入",
     "specA"
    ],
+   "depends_on": [
+    "llm-top10"
+   ],
    "stage_fit": [
     "specA"
    ],
+   "content_digest": "6a0767ef937c",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1944,11 +4684,46 @@
     "提示注入",
     "越狱",
     "rag",
-    "specA"
+    "specA",
+    "s4"
    ],
    "stage_fit": [
+    "s4",
     "specA"
    ],
+   "content_digest": "eb3bef0ea740",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -1976,6 +4751,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "4d4976b21253",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -2002,6 +4810,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "74462f9f18e1",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2027,6 +4868,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "029ce8422d7b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2048,6 +4922,39 @@
    "stage_fit": [
     "s6"
    ],
+   "content_digest": "dce600897e9b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2068,6 +4975,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "1dfcdfa3f153",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2086,6 +5026,39 @@
    "stage_fit": [
     "specB2"
    ],
+   "content_digest": "757728ff5e46",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2124,6 +5097,39 @@
     "s4",
     "specB2"
    ],
+   "content_digest": "b4fc39f11266",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -2161,6 +5167,39 @@
     "s4",
     "specB2"
    ],
+   "content_digest": "bf74a9328a2a",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -2202,6 +5241,39 @@
     "s4",
     "specB2"
    ],
+   "content_digest": "443b20f95cdb",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -2239,6 +5311,39 @@
     "s4",
     "specB2"
    ],
+   "content_digest": "8cf707b02670",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -2263,6 +5368,39 @@
     "s4",
     "specB2"
    ],
+   "content_digest": "1e3fc133c098",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2286,6 +5424,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "50e62d7aeb66",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2301,6 +5472,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "9f5b9e3dee03",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2328,6 +5532,95 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "d17f1041ceaf",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
+   "execution_profile_default": "production_safe"
+  },
+  {
+   "id": "oauth-sso-flow",
+   "file": "skills/oauth-sso-flow.md",
+   "title": "OAuth/SSO 认证流测试（code→token 交换 / SAML 断言 / OIDC / 跨域身份传播）",
+   "tags": [
+    "oauth",
+    "sso",
+    "saml",
+    "oidc",
+    "token",
+    "跨域",
+    "身份传播",
+    "认证流",
+    "红队",
+    "s5",
+    "s6"
+   ],
+   "stage_fit": [
+    "s5",
+    "s6"
+   ],
+   "content_digest": "da4488f69301",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2350,6 +5643,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "c38a8b0f9d8f",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2371,6 +5697,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "4af614eb1854",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2404,6 +5763,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "4cd0375398f1",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2439,6 +5831,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "7a497fca647b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2460,6 +5885,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "b1abb0c11e35",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2482,6 +5940,39 @@
     "s5",
     "s6"
    ],
+   "content_digest": "d05c7c24c43c",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2513,6 +6004,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "a04a66e8cf7d",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -2532,6 +6056,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "079f56146766",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2551,6 +6108,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "2726cc805703",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2575,6 +6165,39 @@
     "s6",
     "s7"
    ],
+   "content_digest": "d633aeee9104",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -2599,6 +6222,39 @@
     "s2",
     "s6"
    ],
+   "content_digest": "a12551207f87",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2619,6 +6275,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "d2f3b13659d3",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2637,6 +6326,39 @@
    "stage_fit": [
     "s5"
    ],
+   "content_digest": "30a3e631a52b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2655,6 +6377,39 @@
    "stage_fit": [
     "s6"
    ],
+   "content_digest": "8955f5d5178c",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2678,6 +6433,39 @@
     "s1",
     "s2"
    ],
+   "content_digest": "ecc262b842b0",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2694,6 +6482,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "545cb987b732",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2709,6 +6530,39 @@
     "抓包",
     "v50"
    ],
+   "content_digest": "e5e29281c0fe",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2728,6 +6582,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "266a64ccf248",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2750,6 +6637,39 @@
     "s4",
     "specA"
    ],
+   "content_digest": "31e7771b1b5f",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2771,6 +6691,7 @@
     "频控"
    ],
    "depends_on": [
+    "closed-site-playbook",
     "scan-tiering"
    ],
    "handoff_to": [
@@ -2780,6 +6701,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "3dc9409cbeb9",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2799,6 +6753,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "538fa82c514e",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2825,6 +6812,39 @@
    "stage_fit": [
     "s2"
    ],
+   "content_digest": "089b7c4babf9",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2844,6 +6864,39 @@
    "stage_fit": [
     "s8"
    ],
+   "content_digest": "48ffdaebf7d9",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2866,6 +6919,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "d31a00c448af",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2885,6 +6971,39 @@
    "stage_fit": [
     "s7"
    ],
+   "content_digest": "630f2e2a496e",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2906,6 +7025,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "2c7c7a2d386b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2940,6 +7092,99 @@
     "s4",
     "s5"
    ],
+   "content_digest": "f1977131fff1",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
+   "execution_profile_default": "production_safe"
+  },
+  {
+   "id": "session-management",
+   "file": "skills/session-management.md",
+   "title": "会话管理（活性检测 / 自动续期 / 多角色并行 / 降级检测——带态测试中保持身份）",
+   "tags": [
+    "会话",
+    "session",
+    "ttl",
+    "续期",
+    "多角色",
+    "降级",
+    "活性检测",
+    "cookie",
+    "jwt",
+    "带态",
+    "s5",
+    "s6"
+   ],
+   "depends_on": [
+    "browser-auth"
+   ],
+   "stage_fit": [
+    "s5",
+    "s6"
+   ],
+   "content_digest": "1ebe5b60160b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -2971,6 +7216,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "8919eb50a00f",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3004,6 +7282,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "8ad4be20089a",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3036,9 +7347,97 @@
     "s2",
     "s6"
    ],
+   "content_digest": "384331424689",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
+  },
+  {
+   "id": "spa-auth-detection",
+   "file": "skills/spa-auth-detection.md",
+   "title": "SPA 认证态判定与用户提供 Cookie 验证（JS bundle API 提取 → Cookie 有效性实测）",
+   "tags": [
+    "SPA",
+    "单页应用",
+    "认证态",
+    "JS bundle",
+    "API 提取",
+    "cookie",
+    "带态测试",
+    "前端",
+    "s4",
+    "s5"
+   ],
+   "stage_fit": [
+    "s4",
+    "s5"
+   ],
+   "content_digest": "cbc734aa94bc",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
+   "execution_profile_default": "production_safe"
   },
   {
    "id": "spring-family",
@@ -3056,6 +7455,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "07e3ac6d8734",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3087,6 +7519,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "29a5362e1f7f",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3107,6 +7572,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "51ef0280b853",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3125,6 +7623,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "2d135a191bc3",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3150,6 +7681,92 @@
     "s1",
     "s2"
    ],
+   "content_digest": "a8531692d7a2",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
+   "execution_profile_default": "production_safe"
+  },
+  {
+   "id": "t0-minimum-probe",
+   "file": "skills/t0-minimum-probe.md",
+   "title": "\"T0 每目标最低覆盖门槛（MCG 最小探针层——多目标项目收口硬门）\"",
+   "tags": [
+    "覆盖",
+    "最小探针",
+    "多目标",
+    "t0",
+    "mcg",
+    "门",
+    "预算",
+    "轮转",
+    "s4"
+   ],
+   "stage_fit": [
+    "s4"
+   ],
+   "content_digest": "a4ef9a387910",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3182,6 +7799,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "07d32832d87b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -3217,6 +7867,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "80dc4a6b58dc",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -3242,6 +7925,39 @@
     "s2",
     "s4"
    ],
+   "content_digest": "8997ad8d3838",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3263,6 +7979,39 @@
    "stage_fit": [
     "s6"
    ],
+   "content_digest": "0509d3404a08",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -3284,6 +8033,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "2db53cdc7e5c",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3309,6 +8091,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "492599f1c662",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -3332,6 +8147,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "477385458e44",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3354,6 +8202,39 @@
     "s4",
     "s5"
    ],
+   "content_digest": "7feb858941f5",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3375,6 +8256,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "7063eac6d164",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3405,6 +8319,39 @@
     "s6",
     "s7"
    ],
+   "content_digest": "05cf3939e9e3",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -3439,9 +8386,103 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "5a2970964453",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
+  },
+  {
+   "id": "whitebox-sink-hunting",
+   "file": "skills/whitebox-sink-hunting.md",
+   "title": "白盒危险 sink 双链路审计（规则初筛 + 语义确认）",
+   "tags": [
+    "whitebox",
+    "sink",
+    "sca",
+    "taint",
+    "源码",
+    "白盒",
+    "specW"
+   ],
+   "aliases": [
+    "sink 清单",
+    "危险函数定位",
+    "污点分析",
+    "白盒审计"
+   ],
+   "handoff_to": [
+    "capability-primitive-search",
+    "chain-planning"
+   ],
+   "stage_fit": [
+    "specW"
+   ],
+   "content_digest": "4a407e6229b6",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
+   "execution_profile_default": "production_safe"
   },
   {
    "id": "whitebox-source-audit",
@@ -3474,6 +8515,39 @@
     "s3",
     "s4"
    ],
+   "content_digest": "4ce1cb76fbcf",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -3511,6 +8585,39 @@
    "stage_fit": [
     "s2"
    ],
+   "content_digest": "242ac3a1892f",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "lab_only",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe",
    "lab_only": true,
    "lab_only_actions": "见技能正文「Execution Profile 标注」节（v5.3.2 起高危技能已逐项标注）"
@@ -3537,6 +8644,39 @@
     "s5",
     "s6"
    ],
+   "content_digest": "3519934cc67f",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3556,6 +8696,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "33498c883b1b",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3572,6 +8745,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "56bcfb3e7570",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   },
   {
@@ -3592,6 +8798,39 @@
    "stage_fit": [
     "s4"
    ],
+   "content_digest": "9fef536f2c3e",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
    "execution_profile_default": "production_safe"
   }
  ]

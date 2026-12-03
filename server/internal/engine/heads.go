@@ -50,7 +50,7 @@ func LoadHeads(dir string) (map[string]*Head, error) {
 // assignOrder 按渗透测试流水线固定顺序编号：
 // 主流程 s0..s4 → 专项（A/B1/B2）→ s5..s9。专项介于阶段4与5之间（对应流程图「替换/扩展阶段2-5」语义）。
 func assignOrder(heads map[string]*Head) {
-	order := []string{"s1", "s2", "s3", "s4", "specA", "specB1", "specB2", "s5", "s6", "s7", "s8"}
+	order := []string{"s1", "s2", "s3", "s4", "specA", "specB1", "specB2", "specW", "s5", "s6", "s7", "s8"}
 	idx := map[string]int{}
 	for i, id := range order {
 		idx[id] = i + 1
@@ -72,7 +72,7 @@ func Pipeline(heads map[string]*Head, specializations []string) []string {
 	specs := map[string]bool{}
 	for _, s := range specializations {
 		switch s {
-		case "A", "B1", "B2":
+		case "A", "B1", "B2", "W": // v8.3.0：specW 第四专项
 			specs["spec"+s] = true
 		}
 	}
@@ -86,6 +86,9 @@ func Pipeline(heads map[string]*Head, specializations []string) []string {
 	}
 	if specs["specB2"] {
 		out = append(out, "specB2")
+	}
+	if specs["specW"] {
+		out = append(out, "specW") // v8.3.0：第四专项 Web 源码白盒
 	}
 	out = append(out, tail...)
 	return out

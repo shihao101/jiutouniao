@@ -77,20 +77,11 @@
 <script setup>
 import { ref, computed, nextTick, watch } from 'vue'
 // P2：工具卡语义左边条（按工具名分型，纯前端映射零数据变更）
-function toolTone(name) {
-  const n = name || ''
-  if (n === 'record_finding') return 'finding'
-  if (n === 'record_loot' || n === 'upsert_fact') return 'loot'
-  if (n === 'request_approval' || n === 'request_user_input') return 'approval'
-  if (n === 'complete_stage' || n === 'loopback') return 'stage'
-  if (n === 'run_command' || n === 'hexstrike_command' || n === 'run_async') return 'cmd'
-  return 'plain'
-}
 import { stream } from '../../stores/stream.js'
 import { projects } from '../../stores/projects.js'
 import { session } from '../../stores/session.js'
 import { api } from '../../api.js'
-import { md2html, fmtTime } from '../../labels.js'
+import { md2html, fmtTime, toolTone } from '../../labels.js'
 
 const input = ref(''), busy = ref(false), showLog = ref(true)
 const boxEl = ref(null)
@@ -158,10 +149,4 @@ textarea{max-height:110px}
 .earlier-btn{font-size:11px;padding:2px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--muted);cursor:pointer}
 .earlier-btn:hover{color:var(--text)}
 .earlier-end{font-size:10.5px;color:var(--muted);opacity:.7}
-.toolcard{border-left-width:3px}
-.toolcard.tc-finding{border-left-color:var(--red)}
-.toolcard.tc-loot{border-left-color:var(--green)}
-.toolcard.tc-approval{border-left-color:var(--purple)}
-.toolcard.tc-stage{border-left-color:var(--accent2)}
-.toolcard.tc-cmd{border-left-color:var(--border)}
 </style>

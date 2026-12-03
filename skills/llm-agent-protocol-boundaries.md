@@ -59,8 +59,8 @@ curl -s -m 10 "$B_MCP_RESOURCE" -H "Authorization: Bearer $TOKEN_FOR_SERVICE_B" 
 
 ## 四、Execution Profile 标注
 
-- production_safe（默认）：T2/T3 只用测试令牌与 mock 资源；T4 只做快照 diff 与测试 Agent 内受控效果；T5 Canary 只指向自建隔离接收端。服务端令牌签发/策略修改类动作 = Lab Only 或须 L2 审批。
-- isolated_lab：可在靶场内完成完整受众绑定正负对照链（含服务端日志取证），收尾恢复快照。
+- production_safe（默认）：T2/T3 只用测试令牌与 mock 资源；T4 只做快照 diff 与测试 Agent 内受控效果；T5 Canary 只指向自建隔离接收端。服务端令牌签发/策略修改类动作 = Red Team Only 或须 L2 审批。
+- redteam：可在靶场内完成完整受众绑定正负对照链（含服务端日志取证），收尾恢复快照。
 
 ## 五、产出对接
 

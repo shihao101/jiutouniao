@@ -27,7 +27,7 @@ func writeS3ClosureDeliverables(t *testing.T, o *Orchestrator, p *store.Project)
 
 func TestV630S3ClosureGate(t *testing.T) {
 	o, _ := v48Orchestrator(t)
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630S3C"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630S3C"}
 	_ = o.store.SaveProject(p)
 
 	// ① 威胁模型缺失 → 拦截
@@ -146,7 +146,7 @@ func TestV630S3ClosureGate(t *testing.T) {
 
 func TestV630MatrixEvidenceAndCards(t *testing.T) {
 	o, _ := v48Orchestrator(t)
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630M2"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630M2"}
 	_ = o.store.SaveProject(p)
 
 	// ① 判定表引用不存在的 evidence 文件 → 拦截
@@ -196,7 +196,7 @@ func TestV630MatrixEvidenceAndCards(t *testing.T) {
 // 多目标 (类×目标) 覆盖完备性：缺组合拦截 / 合并行放行 / 未落目标粒度拦截 / token 不匹配拦截
 func TestV630MatrixTargetColumn(t *testing.T) {
 	o, _ := v48Orchestrator(t)
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630MT", Target: "https://t1.example\nt2.example\nt3.example"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630MT", Target: "https://t1.example\nt2.example\nt3.example"}
 	_ = o.store.SaveProject(p)
 
 	// ① 多目标 + 假设行未落目标粒度（5 列）→ 拦截
@@ -241,7 +241,7 @@ func TestV630MatrixTargetColumn(t *testing.T) {
 		t.Fatalf("目标列 token 不匹配应拦截: %v", issues)
 	}
 	// ⑤ 单目标项目 5 列旧格式零影响
-	p1 := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630MT1", Target: "only.example"}
+	p1 := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630MT1", Target: "only.example"}
 	_ = o.store.SaveProject(p1)
 	_, _ = o.exec.WriteFile(p1.ID, "deliverables/s3-筛查矩阵判定表.md", matrixTableFixture(nil, nil))
 	if issues := o.matrixTableIssues(p1); len(issues) != 0 {
@@ -296,7 +296,7 @@ func TestV630StageBudgetS3(t *testing.T) {
 
 func TestV630PlanHandover(t *testing.T) {
 	o, st := v48Orchestrator(t)
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630PH"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630PH"}
 	_ = o.store.SaveProject(p)
 	_, _ = o.exec.WriteFile(p.ID, "deliverables/s3-测试计划.md",
 		"# S3 测试计划\n\n| T-01 | 登录面 |\n| T-02 | 注入 |\n| T-03 | 上传 |\n")
@@ -324,7 +324,7 @@ func TestV630PlanHandover(t *testing.T) {
 		t.Fatalf("作废声明后应放行: %v", issues)
 	}
 	// ④ 计划不存在 → 放行（旧项目）
-	p2 := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630PH2"}
+	p2 := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630PH2"}
 	_ = o.store.SaveProject(p2)
 	if issues := o.planHandoverIssues(p2); len(issues) != 0 {
 		t.Fatalf("无计划项目应放行: %v", issues)
@@ -335,7 +335,7 @@ func TestV630PlanHandover(t *testing.T) {
 
 func TestV630EndpointMatrix(t *testing.T) {
 	o, st := v48Orchestrator(t)
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630EM"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630EM"}
 	_ = o.store.SaveProject(p)
 
 	// ① total 注记与行数不符 → 拦截
@@ -365,7 +365,7 @@ func TestV630EndpointMatrix(t *testing.T) {
 	}
 	// ⑤ 无端点表项目 → v6.4.0（S4-②）改口径：无声明拦截、有「未产出端点表」声明放行
 	//（原 v6.3.0 静默放行 = v5.1 硬门失去输入却无人知情，S4-② 收敛为「声明形态豁免」）。
-	p2 := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630EM2"}
+	p2 := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630EM2"}
 	_ = o.store.SaveProject(p2)
 	issues = o.endpointMatrixIssues(p2)
 	if len(issues) == 0 || !strings.Contains(issues[0], "未产出端点表") {
@@ -382,7 +382,7 @@ func TestV630EndpointMatrix(t *testing.T) {
 func TestV630VTContextAndReady(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	o.heads = map[string]*Head{}
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630VT"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630VT"}
 	_ = o.store.SaveProject(p)
 	vtID, _ := st.AddVT(&store.VerificationTask{ProjectID: p.ID, Stage: "s3",
 		Title: "架构信号：前置网关走私矩阵", Status: "pending", Priority: 1})
@@ -424,7 +424,7 @@ func TestV630VTContextAndReady(t *testing.T) {
 func TestV630ApprovalContext(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	o.heads = map[string]*Head{}
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630AP"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630AP"}
 	_ = o.store.SaveProject(p)
 	apID, _ := st.AddApproval(&store.Approval{ProjectID: p.ID, Stage: "s3",
 		Action: "T-05 上传面渐进验证工单", Risk: "L2", Status: "approved", DecidedBy: "web-operator"})
@@ -449,7 +449,7 @@ func TestV630ApprovalContext(t *testing.T) {
 func TestV630AssetOrderAndCap(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	o.heads = map[string]*Head{}
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630AS"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630AS"}
 	_ = o.store.SaveProject(p)
 	shadowID, _ := st.AddAsset(&store.Asset{ProjectID: p.ID, Stage: "s2", Type: "域名", Value: "shadow.example", ScopeStatus: "shadow_pending"})
 	inID, _ := st.AddAsset(&store.Asset{ProjectID: p.ID, Stage: "s2", Type: "域名", Value: "in.example", ScopeStatus: "in_scope"})
@@ -476,7 +476,7 @@ func TestV630AssetOrderAndCap(t *testing.T) {
 
 func TestV630DeliverablesTextCapAndPriority(t *testing.T) {
 	o, _ := v48Orchestrator(t)
-	p := &store.Project{ ROEAcknowledgedAt: "2026-11-22T00:00:00Z",ID: "P-V630DT"}
+	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V630DT"}
 	_ = o.store.SaveProject(p)
 	// 写 70 个普通文件 + 1 个判定表
 	for i := 0; i < 70; i++ {

@@ -57,7 +57,7 @@ EXCLUDE_FILES = {
 #   ① "web" 剪掉 server/internal/web（Go Web 路由源码）→ 包内 go build 必失败；
 #   ② "dist" 剪掉 web-app/node_modules/vite/dist（vite 运行时本体）→ 包内 febuilder npm 构建必失败。
 # 任意级仅保留 "__pycache__"（字节码缓存，任何层级都不该入包）。
-EXCLUDE_ROOT_DIRS = {"projects", ".git", "backup-before-wipe", "dist", "docs", "web", "jtn-private",
+EXCLUDE_ROOT_DIRS = {"projects", ".git", "backup-before-wipe", "dist", "docs", "web", "jtn-private", ".superpowers",
                      ".zcode", ".jiutouniao", "wheelhouse-tmp",
                      "results"}  # v3.6.0：eval/results 为运行产物（含项目 ID，命中敏感模式），不入包
 EXCLUDE_ANY_DIRS = {"__pycache__"}
@@ -98,6 +98,8 @@ def excluded(rel: str) -> bool:
         return True
     # v5.1.4 P0 修复：目录排除全部根目录级（rel 精确匹配），任意级仅 __pycache__；
     # web-app/dist（前端构建产物）显式排除——node_modules/vite/dist 必须保留（febuilder 依赖）。
+    if rel == ".env" or rel.startswith(".env.bak"):  # 环境变量文件与其带日期备份——真实令牌所在
+        return True
     if rel in EXCLUDE_ROOT_DIRS or rel == "web-app/dist":
         return True
     parts = rel.split(os.sep)

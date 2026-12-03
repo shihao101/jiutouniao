@@ -15,7 +15,7 @@ import (
 func TestV781BlockReceiptNotDiscovered(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-A", Name: "回执自反馈",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	// 模拟 governanceGates 拦截留证：命令原文（含范围外目标）作为 Input 落证据链
 	_, _ = st.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: "s6", Type: "command",
@@ -47,7 +47,7 @@ func TestV781BlockReceiptNotDiscovered(t *testing.T) {
 func TestV781DiscoveredBoundaryMatch(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-B", Name: "边界匹配",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	_, _ = st.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: "s5", Type: "command",
 		Input: "cat pwned.txt", Output: "fs01=172.33.0.40 nas02 creds sub.evil.com", ApprovedBy: "auto"})
@@ -67,14 +67,14 @@ func TestV781DiscoveredBoundaryMatch(t *testing.T) {
 		hay, needle string
 		want        bool
 	}{
-		{"fs01=172.33.0.40 nas02", "172.33.0.40", true},   // 完整出现
-		{"fs01=172.33.0.40 nas02", "172.33.0.4", false},   // 更长 token 吞并（尾随数字）
-		{"1172.33.0.4", "172.33.0.4", false},              // 前导数字吞并
-		{"sub.evil.com 上线", "evil.com", false},            // 子域前导点吞并
-		{"evil.company.com 上线", "evil.com", false},        // 连字符吞并
-		{"访问 evil.com 一次", "evil.com", true},              // 词边界命中
-		{"http://evil.com:8080/x", "evil.com", true},       // host:port 命中
-		{"", "9.9.9.9", false},                             // 空语料
+		{"fs01=172.33.0.40 nas02", "172.33.0.40", true}, // 完整出现
+		{"fs01=172.33.0.40 nas02", "172.33.0.4", false}, // 更长 token 吞并（尾随数字）
+		{"1172.33.0.4", "172.33.0.4", false},            // 前导数字吞并
+		{"sub.evil.com 上线", "evil.com", false},          // 子域前导点吞并
+		{"evil.company.com 上线", "evil.com", false},      // 连字符吞并
+		{"访问 evil.com 一次", "evil.com", true},            // 词边界命中
+		{"http://evil.com:8080/x", "evil.com", true},    // host:port 命中
+		{"", "9.9.9.9", false},                          // 空语料
 	}
 	for _, c := range cases {
 		if got := discoveredHitBoundary(c.hay, c.needle); got != c.want {
@@ -89,7 +89,7 @@ func TestV781WwwHostAllowedDualForm(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	// ① 主目标 www.* 自身访问：原实现被判「范围外」硬拦（修正前 blocked=true）
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-D", Name: "www主目标",
-		Target: "www.example-lab.test", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "www.example-lab.test", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	if blocked, msg := o.scopeGate(p, "curl -s https://www.example-lab.test/admin"); blocked {
 		t.Fatalf("主目标 www.* 自身访问应放行: msg=%s", msg)
@@ -117,7 +117,7 @@ func TestV781WwwHostAllowedDualForm(t *testing.T) {
 	}
 	// ④ 剥前缀兼容口径回归：授权裸域时 www 子域仍放行（原 v6.1.0 意图不受影响）
 	p2 := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-E", Name: "裸域授权",
-		Target: "example-lab.test", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "example-lab.test", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p2)
 	if blocked4, msg4 := o.scopeGate(p2, "curl -s https://www.example-lab.test/"); blocked4 {
 		t.Fatalf("授权裸域时 www 子域应放行（v6.1.0 既有口径）: msg=%s", msg4)
@@ -129,7 +129,7 @@ func TestV781WwwHostAllowedDualForm(t *testing.T) {
 func TestV781ProxyFlagStripped(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-F", Name: "代理旗标",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	blocked, msg := o.scopeGate(p, "curl -x http://proxy.corp:3128 http://9.9.9.9/")
 	if !blocked || !strings.Contains(msg, "[9.9.9.9]") || strings.Contains(msg, "proxy.corp") {
@@ -147,11 +147,11 @@ func TestV781ProxyFlagStripped(t *testing.T) {
 }
 
 // 补强⑥：括号 IPv6 字面量——urlHostRe 字符类不含 '['，括号 host 形态此前对范围门不可见
-//（漏拦面）。提取后以去括号裸形校验/入账；≥2 冒号复核排除 [1:2]/[abc] 代码形态。
+// （漏拦面）。提取后以去括号裸形校验/入账；≥2 冒号复核排除 [1:2]/[abc] 代码形态。
 func TestV781IPv6LiteralScope(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-G", Name: "IPv6",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	// ① 范围外 IPv6：应被拦（修正前静默直连）且裸形入账
 	if blocked, msg := o.scopeGate(p, "curl -s http://[fd00::5]/admin"); !blocked || !strings.Contains(msg, "fd00::5") {
@@ -179,7 +179,7 @@ func TestV781IPv6LiteralScope(t *testing.T) {
 	}
 	// ⑤ 目标清单写括号形：授权 [fd00::6] 时查询裸/括号两形态均放行
 	p2 := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-H", Name: "IPv6括号授权",
-		Target: "[fd00::6]", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "[fd00::6]", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p2)
 	if blocked, _ := o.scopeGate(p2, "curl -s http://[fd00::6]/"); blocked {
 		t.Fatal("授权括号形目标应放行括号形查询")
@@ -190,14 +190,12 @@ func TestV781IPv6LiteralScope(t *testing.T) {
 	}
 }
 
-
-
 // 修正③：范围门目标提取去重——URL 内嵌 IP 不再被 urlHostRe/ipLitRe 双重命中，
 // 拦截/工单消息不再出现 [9.9.9.9 9.9.9.9] 形态重复项。
 func TestV781ScopeGateNoDuplicateTargets(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-C", Name: "目标去重",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	blocked, msg := o.scopeGate(p, "curl -s http://9.9.9.9/")
 	if !blocked || !strings.Contains(msg, "[9.9.9.9]") || strings.Contains(msg, "9.9.9.9 9.9.9.9") {
@@ -210,7 +208,7 @@ func TestV781ScopeGateNoDuplicateTargets(t *testing.T) {
 func TestV781TicketTargetCaseNormalized(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-I", Name: "大小写幂等",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	_, _ = st.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: "s1", Type: "command",
 		Input: "recon", Output: "发现后台 EXAMPLE-LAB.test 内网系统", ApprovedBy: "auto"})
@@ -237,7 +235,7 @@ func TestV781TicketTargetCaseNormalized(t *testing.T) {
 func TestV781RejectedTicketSticky(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-J", Name: "拒绝粘滞",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	_, _ = st.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: "s1", Type: "command",
 		Input: "recon", Output: "发现 10.99.0.77 备份服务", ApprovedBy: "auto"})
@@ -272,7 +270,7 @@ func TestV781RejectedTicketSticky(t *testing.T) {
 func TestV781SchemeFamilyAndUserinfo(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-K", Name: "scheme族",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	// ① 非 http scheme 绕过关闭：均应拦截且 host 正确
 	for _, c := range []struct {
@@ -322,7 +320,7 @@ func TestV781SchemeFamilyAndUserinfo(t *testing.T) {
 func TestV781SshAtHostContext(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-M", Name: "ssh形态",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	// ① 绕过收口：ssh 裸 user@host 应拦截
 	if blocked, msg := o.scopeGate(p, "ssh -oBatchMode=yes admin@evil-lab.test"); !blocked || !strings.Contains(msg, "evil-lab.test") {
@@ -361,7 +359,7 @@ func TestV781SshAtHostContext(t *testing.T) {
 func TestV781ExpansionAutoMode(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-N", Name: "auto档",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	o.roe = &ROEProfile{Values: map[string]string{"expansion": "auto"}}
 	defer func() { o.roe = nil }()
@@ -387,7 +385,7 @@ func TestV781ExpansionAutoMode(t *testing.T) {
 func TestV781DbAndSyncSchemes(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-O", Name: "DB协议",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	for _, c := range []struct {
 		cmd, want string
@@ -413,7 +411,7 @@ func TestV781DbAndSyncSchemes(t *testing.T) {
 func TestV781BatchListAtHost(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-P", Name: "清单行",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	if v := o.singleTargetScopeViolations(p, "admin@evil-lab.test"); v == "" || !strings.Contains(v, "范围门") {
 		t.Fatalf("清单行 user@host 应过范围门: %q", v)
@@ -434,7 +432,7 @@ func TestV781BatchListAtHost(t *testing.T) {
 func TestV781ShadowGateAtFormConsistency(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-Q", Name: "影子一致",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	_, _ = st.AddAsset(&store.Asset{ProjectID: p.ID, Stage: "s2", Type: "domain", Value: "shadow-lab.test",
 		ScopeStatus: "shadow_pending", Detail: "S1 影子资产"})
@@ -464,7 +462,7 @@ func TestV781ShadowGateAtFormConsistency(t *testing.T) {
 func TestV781GovernanceE2E(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-R", Name: "端到端",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true, Authorized: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true, Authorized: true}
 	_ = st.SaveProject(p)
 
 	// ① 在册目标命令：全链放行
@@ -551,7 +549,7 @@ func TestV781NilBusTicketSurvival(t *testing.T) {
 	cfg.DataDir = dir
 	o := &Orchestrator{store: st, exec: newTestExec(t, dir), cfg: cfg, tokens: map[string]int64{}}
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-V781-S", Name: "nilbus",
-		Target: "10.0.0.1", ExecutionProfile: "isolated_lab", StrictScope: true}
+		Target: "10.0.0.1", ExecutionProfile: "redteam", StrictScope: true}
 	_ = st.SaveProject(p)
 	_, _ = st.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: "s5", Type: "command",
 		Input: "recon", Output: "发现 172.33.0.50", ApprovedBy: "auto"})

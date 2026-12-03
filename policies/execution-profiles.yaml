@@ -1,5 +1,4 @@
-# v5.3.0 方案 §9：双运行模式与动作边界（单一事实源）
-# 引擎/审批默认 production_safe；isolated_lab 须项目/ROE 显式声明且具备快照回滚。
+# v8.0.0：两服务形态三语义档（单一事实源）——标准渗透测试=production_safe（手工+工具面合一）；红队渗透测试=redteam（完整攻击链，逐项审批）。旧 isolated_lab/production_safe_scan 声明由引擎等价映射。
 execution_profiles:
   production_safe:
     applies_to: 客户生产/真实业务目标（默认）
@@ -8,23 +7,33 @@ execution_profiles:
       - 匿名门控判定（GET/OPTIONS）
       - 无害 canary 与受控 OOB 存在性证明
       - RCE 可达性以无害回显/随机标记证明
+      - 只读成建制扫描（工具面）：ffuf/arjun/nuclei(safe-detection 模板子集)/dalfox——GET 只读、字典 ≤300 词、auto-calibration、速率 ≤1.5 req/s、产物强制落 evidence/<tool>-<target>.json 并 update_coverage
     forbidden:
       - 植入 webshell/内存马/持久化/隧道/新增账号
       - 上传可执行文件
       - 批量导出业务数据/凭据
       - 修改/删除/覆盖目标数据（含自建行——登记移交）
       - 真实订单/支付/短信状态变更（仅测试租户/合成对象）
+      - sqlmap/commix 等具备写语义的注入框架（手工单发布尔/报错探针替代）
+      - 超速率与超字典的扫描（>1.5 req/s 或字典 >300 词须拆批走审批）
     cleanup: 自建工件只登记移交（快照回滚不适用于生产）
-    evidence: 存在性证明（count/哈希/截断/掩码）
-  isolated_lab:
-    applies_to: 客户专用隔离靶场/可快照回滚环境（须显式声明）
+    evidence: 存在性证明（count/哈希/截断/掩码）+ 扫描产物 JSON
+  redteam:
+    applies_to: 红队渗透测试（客户书面授权的真实目标，授权范围明确含利用/横向/持久化演示；v8.0.0 由 isolated_lab 改造）
     allowed:
-      - production_safe 全部允许项
-      - 完整 PoC 链与受控写操作（预批准清单内）
+      - production_safe 全部允许项（含工具面成建制扫描）
+      - 完整利用链与受控写操作（逐项审批——真实利用=一张审批工单，登记移交）
+      - webshell/内存马植入演示、持久化（启动项/计划任务/服务注册）、隧道与代理驻留
+      - 目标侧新增账号、上传可执行文件、受控数据导出（掩码+最小化，逐项审批）
       - 合成低权/高权账号与测试租户
     forbidden:
-      - 向公网分发测试产物
-      - 接触生产数据
-    cleanup: 快照恢复/环境重置（恢复成功须只读验证）
-    evidence: 可记录真实能力与权限边界
+      - DoS/拒绝服务类（含资源耗尽型利用）
+      - 批量撞库（单目标限速口令审计除外，逐项审批）
+      - 格式化类命令（mkfs/fdisk/dd 写盘）
+      - 删除操作（rm -rf/SQL DELETE/DROP/TRUNCATE——数据与结构删除一律禁止，只登记移交）
+      - 破坏性写入（大批量修改/删除/覆盖目标数据）
+      - 真实订单/支付/短信状态变更
+      - 向公网分发测试产物与客户数据
+    cleanup: 自建工件只登记移交（真实目标不可回滚）
+    evidence: 记录真实能力与权限边界（count/哈希/截断/掩码）+ 攻击链时间线
 gate: 引擎按 execution_profile+scope+risk+approval 每工具动作校验；缺省 production_safe

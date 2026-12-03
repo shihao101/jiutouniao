@@ -84,11 +84,19 @@ func main() {
 	// v2.6：同步/后台命令硬上限；v3.2.0 补 run_async 默认超时；v3.4.0 接线并发闸与屏障超时（原死配置）
 	exec.SetCaps(cfg.Engine.CmdHardCapSec, cfg.Engine.AsyncHardCapSec, cfg.Engine.AsyncTimeoutSec)
 	exec.SetConcurrency(cfg.Engine.MaxConcurrentExec)
+	exec.SetBatchConcurrency(cfg.Engine.BatchConcurrency) // v8.2.0 E6：批任务并发闸（默认 8）
+	exec.SetSensitiveNormalized(config.FlagOrDefault(cfg.Guard.SensitiveNormalized, true)) // v8.2.0 R2 回退开关（v8.3.1 核对轮：接线丢失恢复）
+	exec.SetOutputLimiter(config.FlagOrDefault(cfg.Engine.OutputLimiter, true))            // v8.2.0 E3 回退开关（同）
 	exec.SetIdleTimeout(cfg.Engine.CommandIdleTimeoutSec) // v4.6 K7：同步命令空闲护栏（默认 120s，-1 禁用）
 
 	bus := events.NewBus()
 	ap := engine.NewApprover(st, bus, cfg.AutoApprove)
 	ap.SetWaitTimeout(cfg.Engine.BarrierTimeoutSec) // v3.4.0：人工审批/提问屏障超时（默认 1800，配置可覆盖）
+	// v8.2.0 R1（三视角审计）：审批裁决与护栏特征库同源——cfg.Guard 经 applyDefaults 后
+	// 即生效清单（空=默认库），FORBIDDEN/HighRisk 正则在 engine 档自动批准前统一前置匹配
+	if config.FlagOrDefault(cfg.Guard.EngineHardDenyUnified, true) { // v8.2.0 R1 回退开关（v8.3.1 核对轮：接线丢失恢复）
+		ap.SetGuardPatterns(cfg.Guard.Forbidden, cfg.Guard.HighRisk)
+	}
 	// v7.1.0：engine 审批档 L2 裁决配额（config.autonomy.engine_l2_*，默认 20/10min、200/项目）
 	ap.SetEngineQuota(cfg.Autonomy.EngineL2Per10Min, cfg.Autonomy.EngineL2Total)
 	// v6.1.0（S1 修复方案㉑）：资源目录由 config.paths 定位（相对路径以 config 文件所在目录
@@ -105,6 +113,30 @@ func main() {
 	orch, err := engine.NewOrchestrator(cfg, st, client, exec, ap, bus, headsDir, promptsDir, skillsDir)
 	if err != nil {
 		log.Fatalf("初始化编排器: %v", err)
+	}
+	// v9.6.0（方案 V1.0 P0-04 R3）：容器级沙箱装配——生产模式（sandbox_required）必须
+	// 就绪，否则 SBX-07 自检拒绝启动项目；开发模式缺省不装配（LocalExecutor 渐进迁移）。
+	if cfg.Engine.SandboxRequired {
+		orch.SetSandboxRunner(engine.NewDockerSandboxRunner(cfg.DataDir, cfg.Engine.SandboxImage, cfg.Engine.SandboxNetwork))
+		log.Printf("容器级沙箱已装配（image=%s network=%s）", cfg.Engine.SandboxImage, cfg.Engine.SandboxNetwork)
+	}
+	if err != nil {
+		log.Fatalf("初始化编排器: %v", err)
+
+	// v8.3.4（ContextSlim 集成）：cslim CLI 路径探测——PATH 中可用时启用工具感知语义压缩
+		// v8.3.4（ContextSlim 集成）：cslim CLI 路径探测——PATH 中可用时启用工具感知语义压缩
+	var cslimBin string
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		cand := filepath.Join(dir, "cslim")
+		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+			cslimBin = cand
+			break
+		}
+	}
+	if cslimBin != "" {
+		orch.SetCslimPath(cslimBin)
+		log.Printf("[engine] cslim 工具感知压缩已启用: %s", cslimBin)
+	}
 	}
 
 	cryptKey, err := crypto.LoadOrCreateKey(filepath.Join(cfg.DataDir, "secret.key"))
@@ -252,5 +284,13 @@ func main() {
 
 	log.Printf("Web 认证：账号 %s + 验证码登录（API 直连令牌=%t）", cfg.AdminUser, cfg.AuthToken != "")
 	log.Printf("九头鸟（鬼車）v%s 已就绪：http://localhost%s", version.App, cfg.Listen)
-	log.Fatal(http.ListenAndServe(cfg.Listen, ws.Middleware(mux)))
+	// v8.2.0 E8（三视角审计·工程 D2）：显式超时 + 全局 body 限制——零值 Server 无
+	// ReadHeaderTimeout（Slowloris 可长期占住连接）；WS 在 Upgrade 后脱离超时语义不受影响。
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           ws.Middleware(ws.LimitBody(mux)),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	log.Fatal(srv.ListenAndServe())
 }

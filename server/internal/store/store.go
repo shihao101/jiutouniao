@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -43,6 +44,13 @@ var (
 	bucketLoot           = []byte("loot")  // v3.3.0 战利品库（凭据/票据/flag 掩码登记）
 	// v5.5.0 能力修复：结构化凭据仓库（静态加密，明文仅执行瞬间解密）与压缩前工具回执归档（按 receipt id 可检索原文）
 	bucketCredentials = []byte("credentials")
+	bucketIdentities  = []byte("identities") // v8.9.0（方案 §5.1）：身份台账——七态身份模型单一事实源
+	bucketRTTasks     = []byte("rt_tasks")   // v9.2.0（方案 §6.3）：红队授权任务卡——高影响动作显式独立授权单一事实源
+	bucketAttackGraph = []byte("attack_graphs") // v9.5.0（方案 V1.0 §8.1）：攻击路径图——E4 产物单一事实源
+	bucketTaskGraphs  = []byte("task_graphs")   // v9.6.0（方案 V1.0 §7.4 P0-05）：任务图快照——调度状态持久化/恢复
+	bucketPermits     = []byte("permits")       // v9.7.0（方案 V1.1 §3.4）：执行许可——PEP→Sandbox 执行凭据
+	bucketEndpoints    = []byte("endpoints")    // v9.5.0（方案 V1.0 §8.1）：规范化端点实体
+	bucketAuditEvents  = []byte("audit_events") // v9.5.0（方案 V1.0 §8.4）：统一审计事件（追加不可变）
 	bucketReceipts    = []byte("receipts")
 	bucketLessons     = []byte("lessons") // v3.4.0 组织级教训库（跨项目脱敏经验）
 	bucketVTs         = []byte("vts")     // v4.6 A2 验证队列（VerificationTask 一等对象）
@@ -64,6 +72,10 @@ type CardRecord struct {
 	Target    string    `json:"target"` // 目标/组（多目标复合键；单目标可空）
 	State     string    `json:"state"`  // queued/dispatched/evidence_linked/dispositioned
 	Outcome   string    `json:"outcome,omitempty"`
+	// v8.6.0 R1/R2（终审批次）：距 RCE 原语数与链四态（incomplete_discovery/combination_failed/
+	// blocked_by_prereq/closed）——原语链加权推进与断裂显式诊断的结构化事实源
+	Distance    int    `json:"distance,omitempty"`
+	ChainStatus string `json:"chain_status,omitempty"`
 	Evidence  string    `json:"evidence,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -101,7 +113,7 @@ type Project struct {
 	Contact           string                 `json:"contact"`                       // 应急联系人
 	SuccessCriteria   string                 `json:"success_criteria"`              // 测试目的 / 成功标准
 	AuthInfo          string                 `json:"auth_info"`                     // 认证会话（可选·登录后测试）
-	ExecutionProfile  string                 `json:"execution_profile"`             // v5.3.1：执行档 production_safe（默认）/isolated_lab——引擎逐动作强制校验
+	ExecutionProfile  string                 `json:"execution_profile"`             // v5.3.1/v8.0.0：执行档 production_safe（标准渗透·默认）/redteam（红队；旧 isolated_lab 读侧等价映射）——引擎逐动作强制校验
 	PostExploit       bool                   `json:"post_exploit"`                  // v5.3.7：后渗透勾选——false（默认）s6 整段 skipped（范围决策非漏测），true 按流水线正常执行
 	StrictScope       bool                   `json:"strict_scope"`                  // 严格限定范围（只测给定目标）
 	BudgetTokens      int64                  `json:"budget_tokens"`                 // 项目级 Token 预算（0=用全局配置）
@@ -132,9 +144,12 @@ type StageState struct {
 	Deliverables []string `json:"deliverables,omitempty"`
 	Iterations   int      `json:"iterations"`
 	StartedAt    string   `json:"started_at,omitempty"`
-	EndedAt      string   `json:"ended_at,omitempty"`
-	Review       string   `json:"review,omitempty"`        // 反思门审查意见（PentAGI reflector 移植）
-	ReviewRounds int      `json:"review_rounds,omitempty"` // 反思门已拦截次数（上限 2，防死循环）
+	// v8.2.0 S4：本次运行起点（beginStageRun 每次覆盖）——重跑/续跑场景的「新增文件」
+	// 校验以此为准；StartedAt 保持首次进入（耗时图基准）。
+	RunStartedAt string `json:"run_started_at,omitempty"`
+	EndedAt      string `json:"ended_at,omitempty"`
+	Review       string `json:"review,omitempty"`        // 反思门审查意见（PentAGI reflector 移植）
+	ReviewRounds int    `json:"review_rounds,omitempty"` // 反思门已拦截次数（上限 2，防死循环）
 	// v4.8 M5：反思门 LLM 调用失败计数（重试 3 次全败记 1 次）——按阶段统计自查可靠性，
 	// 持续高失败时 buildContextPack 注入修复提示（M5 频次监控）。
 	ReflectFailures int `json:"reflect_failures,omitempty"`
@@ -174,6 +189,13 @@ type StageState struct {
 
 // FindingClaim v4.6 E1：结论-证据判据串（断言与所引文件内容的机械绑定）。
 // record_finding 时由引擎逐条校验 file 存在且含 must_contain，杜绝"空 jar"式断言脱钩。
+// FindingRefutation v9.0.0 反证检查单条：排除的替代解释 + 排除依据（方案 §1.2 反证检查；
+// 工具告警/版本命中/WAF 放行/测试账号特权等替代解释必须逐一排除，高危确证 ≥1 条）。
+type FindingRefutation struct {
+	Assumption string `json:"assumption"` // 被排除的替代解释（如「WAF 对该路径放行导致的假阳性」）
+	RuledOut   string `json:"ruled_out"`  // 排除依据（复测路径/对照观测/配置核对）
+}
+
 type FindingClaim struct {
 	File        string `json:"file"`         // 工作区相对路径（evidence/…）
 	MustContain string `json:"must_contain"` // 必须出现在该文件中的判据串
@@ -206,9 +228,25 @@ type Finding struct {
 	// S8 反向对账分组（S8-③）的结构化事实源；空=全局/单目标（行为与 v6.8.0 一致，
 	// 标题词边界文本匹配为回退路径）。
 	TargetRef string `json:"target_ref,omitempty"`
+	// v7.9.0 R1（优化方案 §三）：六原语标注（EXEC/WRITE/SSRF/SQLI/CRED/AUTHZ，多值）——
+	// attack-graph 引擎重生成（primitiveMatrixDraft）与「解锁边=身份」标注的结构化事实源；
+	// 旧数据为空 → 文本回退（detail 含原语关键词时离线工具可推断）。
+	Primitives []string `json:"primitives,omitempty"`
+	// v8.4.0 方案v2 §2.1 报告-账本回写：S8 收口后新增/修订自动置位（引擎写侧单一事实源）——
+	// S8 反向对账门消费其要求报告增补（版本递增+增补记录节），禁止补测轮产出滞留账本不入报告。
+	// 复核 H3：post_closure_round 来源标记——收口后哪一轮写入（值=写入方 stage）。
+	PostClosure    bool   `json:"post_closure,omitempty"`
+	PostClosureRef string `json:"post_closure_ref,omitempty"`
 	// v4.6 E4 可利用性双维：verified（已实测利用）/ conditional（条件性，schema 未知等）/ untested（未投递）。
 	// 高危+untested 由引擎自动降级为中级呈现（F2320 双轨定级口径固化）。
 	Exploitability string         `json:"exploitability,omitempty"`
+	// v9.0.0（方案 §1.2/§13 v9.0 漏洞确证引擎）：确证四件套补齐——前置条件结构化、反证检查、
+	// 候选溯源。高危确证零反证确定性拒绝（EnforceRefutationCheck）；claims/poc 承载行为观察，
+	// impact_rank/ladder 承载影响证明，本三字段补前置/反证/链路溯源。
+	Preconditions []string            `json:"preconditions,omitempty"` // 前置条件（可达性/身份/版本前提，逐条结构化）
+	Source        string              `json:"source,omitempty"`        // v9.0.0（方案 §1.2）：发现来源溯源 manual_test/tool_alert/version_match/anomaly——非实测来源不得直接确证（引擎强制降级疑似）
+	Refutations   []FindingRefutation `json:"refutations,omitempty"`   // 反证检查（替代解释→排除依据，高危确证必填 ≥1）
+	CandidateRef  string              `json:"candidate_ref,omitempty"` // 候选溯源（CD- 编号；候选账本→发现的双向链）
 	Claims         []FindingClaim `json:"claims,omitempty"`      // v4.6 E1 判据串（肯定/否定断言均应有）
 	Remediation    string         `json:"remediation,omitempty"` // v5.3.6：修复建议（LLM 登记时提供；旧数据为空→UI 显示「未填写」）
 	POC            []FindingPOC   `json:"poc,omitempty"`         // v5.3.6：POC 请求/响应对（≤5 组，单侧 ≤16KB 截断）
@@ -260,12 +298,20 @@ type Approval struct {
 	Action      string     `json:"action"`           // 待批动作描述（含命令/文件）
 	Risk        string     `json:"risk"`             // L1/L2
 	Mode        string     `json:"mode"`             // 决策路径：manual（人工批准）/auto（策略自动批准）
-	Status      string     `json:"status"`           // pending/approved/rejected/cancelled
+	Status      string     `json:"status"`           // pending/approved/rejected/cancelled/expired
 	Kind        string     `json:"kind,omitempty"`   // v6.0.0：scope_extension=授权扩展工单（批准即登记资产放行，scopeGate 白名单自动纳入）
 	Target      string     `json:"target,omitempty"` // v6.0.0：scope_extension 工单的扩展目标（host/IP）
+	Targets     []string   `json:"targets,omitempty"` // v8.4.0 方案v2 §2.9b：批量工单目标数组（Target=首目标兼容旧口径；批准逐目标登记）
 	RequestedAt time.Time  `json:"requested_at"`
 	DecidedAt   *time.Time `json:"decided_at,omitempty"`
 	DecidedBy   string     `json:"decided_by,omitempty"` // web-operator / auto-policy / pre-approved(...)
+	// v8.8.0 P0-03（方案 §4.2）：审批绑定具体动作——工单签发即记录 stage|action|risk 参数摘要、
+	// 授权版本（范围+ROE+执行档快照）与有效期；变参=新摘要=新工单，授权版本变化或过期即失效。
+	ActionDigest      string     `json:"action_digest,omitempty"`       // sha256 前 12 位（stage|action|risk）
+	AuthVersion       string     `json:"auth_version,omitempty"`        // 授权版本快照（scope|roe_ack|profile）
+	ExpiresAt         *time.Time `json:"expires_at,omitempty"`          // 审批有效期（过期批准拒绝，状态置 expired）
+	ExecutionCount    int        `json:"execution_count,omitempty"`     // 已消费次数（有限次数审批口径，默认单次）
+	MaxExecutionCount int        `json:"max_execution_count,omitempty"` // 最大可执行次数（0=未限定）
 }
 
 // EvidenceRecord 证据链单条记录（对应贯穿线一：全程记录）。
@@ -292,6 +338,8 @@ type Subtask struct {
 	Title       string    `json:"title"`
 	Detail      string    `json:"detail,omitempty"`
 	Status      string    `json:"status"` // created/running/waiting/finished/failed
+	Fingerprint string    `json:"fingerprint,omitempty"` // v8.8.0（方案 §8.4）：任务指纹——归一化任务身份哈希，活跃任务判重（stage 无关）
+	DependsOn   []string  `json:"depends_on,omitempty"` // v8.9.1（方案 §8.2/§10.4 Preconditions）：前置子任务 id——依赖未满足不得开始执行（update_subtask running 门强制）
 	Result      string    `json:"result,omitempty"`
 	Priority    int       `json:"priority,omitempty"`     // v5.3.2 P1-5：覆盖缺口/风险/证据自调优先级（1=最高，引擎重排，id 稳定）
 	PriorityWhy string    `json:"priority_why,omitempty"` // 排序依据（覆盖缺口/高危动作/证据缺口…供头引用）
@@ -366,6 +414,14 @@ type LootRecord struct {
 
 type Store struct {
 	db *bolt.DB
+	// v8.4.0 方案v2 §3.5：项目级只读列表投影缓存——治理门逐命令消费（scopeGate/shadow 门
+	// 每命令两次 ListAssets；被拦命令再扫 evidence/approvals/timeline 全桶），原实现每次
+	// 全桶 ForEach+逐条 JSON 反序列化（实测 74 项目库单条被拦命令 ~380ms、放行 ~14ms，
+	// 成本随全平台数据量线性增长）。写侧 bumpEpoch 按（项目,桶）精确失效；缓存切片为
+	// 只读共享，调用方不得修改。DeleteProject 清除条目。
+	cacheMu   sync.Mutex
+	listCache map[string]map[string]*projListCacheEntry // projectID → bucket → 缓存条目
+	listEpoch map[string]map[string]int64               // projectID → bucket → 桶代数（写侧自增）
 }
 
 // Open 打开（必要时创建）数据库；dbPath 位于项目工作区根目录。
@@ -378,7 +434,7 @@ func Open(dataDir string) (*Store, error) {
 		return nil, err
 	}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, b := range [][]byte{bucketProjects, bucketFindings, bucketAssets, bucketTimeline, bucketApprovals, bucketEvidence, bucketCoverage, bucketUsage, bucketUsageCalls, bucketSettings, bucketChats, bucketStream, bucketStreamArchive, bucketSubtasks, bucketSubtaskArchive, bucketAsks, bucketFacts, bucketLoot, bucketLessons, bucketVTs, bucketCredentials, bucketReceipts, bucketCandidates, bucketAutonomy, bucketCards} {
+		for _, b := range [][]byte{bucketProjects, bucketFindings, bucketAssets, bucketTimeline, bucketApprovals, bucketEvidence, bucketCoverage, bucketUsage, bucketUsageCalls, bucketSettings, bucketChats, bucketStream, bucketStreamArchive, bucketSubtasks, bucketSubtaskArchive, bucketAsks, bucketFacts, bucketLoot, bucketLessons, bucketVTs, bucketCredentials, bucketReceipts, bucketCandidates, bucketAutonomy, bucketCards, bucketIdentities, bucketRTTasks, bucketAttackGraph, bucketEndpoints, bucketAuditEvents, bucketTaskGraphs, bucketPermits} {
 			if _, err := tx.CreateBucketIfNotExists(b); err != nil {
 				return err
 			}
@@ -389,10 +445,83 @@ func Open(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, listCache: map[string]map[string]*projListCacheEntry{}, listEpoch: map[string]map[string]int64{}}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// bumpEpoch v8.4.0 方案v2 §3.5：写侧按（项目,桶）失效缓存——精确失效，无关桶/无关项目不受影响。
+func (s *Store) bumpEpoch(projectID, bucket string) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if s.listEpoch[projectID] == nil {
+		s.listEpoch[projectID] = map[string]int64{}
+	}
+	// 桶级自增：缓存条目记录构建时计数值，bump 后计数值前移 → 等值校验失效 → 重建
+	s.listEpoch[projectID][bucket]++
+}
+
+// projListCacheEntry 缓存条目：数据 + 构建时桶代数。
+type projListCacheEntry struct {
+	data  any
+	epoch int64
+}
+
+// listCached 泛型缓存读取：命中且桶代数与构建时一致 → 直接返回缓存切片；否则 fetch 重建。
+// 复核 I3（CAS 安装）：fetch 在锁外执行（bolt View 可见写事务提交前旧快照），安装前校验
+// 桶代数与 fetch 起点一致——期间发生写则放弃安装（本次调用方直读重建结果，不落缓存），
+// 杜绝「读旧-装新」把脏数据标成新。
+// 返回切片为只读共享（调用方不得修改），与 ListXxx 全量扫描结果同构。
+func listCached[T any](s *Store, projectID, bucket string, fetch func() ([]*T, error)) ([]*T, error) {
+	s.cacheMu.Lock()
+	if s.listCache[projectID] == nil {
+		s.listCache[projectID] = map[string]*projListCacheEntry{}
+	}
+	if ent, ok := s.listCache[projectID][bucket]; ok {
+		if v, ok2 := ent.data.([]*T); ok2 && ent.epoch == s.listEpoch[projectID][bucket] {
+			s.cacheMu.Unlock()
+			return v, nil
+		}
+	}
+	fetchEpoch := s.listEpoch[projectID][bucket]
+	s.cacheMu.Unlock()
+	out, err := fetch()
+	if err != nil {
+		return nil, err
+	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if s.listCache[projectID] == nil {
+		s.listCache[projectID] = map[string]*projListCacheEntry{}
+	}
+	if s.listEpoch[projectID][bucket] == fetchEpoch { // CAS：期间无写才安装
+		s.listCache[projectID][bucket] = &projListCacheEntry{data: out, epoch: fetchEpoch}
+	}
+	return out, nil
+}
+
+// ListAssetsCached / ListApprovalsCached / ListEvidenceCached / ListTimelineCached /
+// ListFindingsCached v8.4.0（方案 v2 §3.5）：治理门逐命令热路径的投影缓存变体——
+// 语义与对应 ListXxx 全量扫描一致（含排序），数据由写侧失效保证新鲜。
+func (s *Store) ListAssetsCached(projectID string) ([]*Asset, error) {
+	return listCached(s, projectID, "assets", func() ([]*Asset, error) { return s.ListAssets(projectID) })
+}
+
+func (s *Store) ListApprovalsCached(projectID string) ([]*Approval, error) {
+	return listCached(s, projectID, "approvals", func() ([]*Approval, error) { return s.ListApprovals(projectID) })
+}
+
+func (s *Store) ListEvidenceCached(projectID string) ([]*EvidenceRecord, error) {
+	return listCached(s, projectID, "evidence", func() ([]*EvidenceRecord, error) { return s.ListEvidence(projectID) })
+}
+
+func (s *Store) ListTimelineCached(projectID string) ([]*TimelineEvent, error) {
+	return listCached(s, projectID, "timeline", func() ([]*TimelineEvent, error) { return s.ListTimeline(projectID) })
+}
+
+func (s *Store) ListFindingsCached(projectID string) ([]*Finding, error) {
+	return listCached(s, projectID, "findings", func() ([]*Finding, error) { return s.ListFindings(projectID) })
+}
 
 func newID(prefix string) string {
 	b := make([]byte, 5)
@@ -422,8 +551,9 @@ func getJSON(tx *bolt.Tx, bucket []byte, key string, v any) error {
 func (s *Store) CreateProject(p *Project) error {
 	p.ID = newID("JT")
 	p.CreatedAt = time.Now()
-	// v5.3.1：执行档缺省 production_safe（缺省收紧——空/未知档一律按生产口径逐动作校验）
-	if p.ExecutionProfile != "isolated_lab" {
+	// v5.3.1/v8.0.0：执行档缺省 production_safe（缺省收紧）；redteam 与旧 isolated_lab 声明保留
+	//（引擎读侧等价映射 isolated_lab→redteam）
+	if p.ExecutionProfile != "redteam" && p.ExecutionProfile != "isolated_lab" {
 		p.ExecutionProfile = "production_safe"
 	}
 	// v6.0.0：预批准档缺省 none（fail-closed——空/无效值一律回退人工审批，绝不静默放行）
@@ -494,6 +624,11 @@ func (s *Store) ListProjects() ([]*Project, error) {
 // 证据/覆盖/用量/会话/执行流/子任务/提问/黑板/战利品/验证队列）+ 键前缀作用域桶（coverage=ID\x00、
 // stream=ID|seq）。组织级桶（lessons=跨项目教训库、settings=全局设置）不触碰。
 func (s *Store) DeleteProject(id string) error {
+	// v8.4.0 §3.5：项目删除同步清除投影缓存条目（防泄漏与幽灵数据）
+	s.cacheMu.Lock()
+	delete(s.listCache, id)
+	delete(s.listEpoch, id)
+	s.cacheMu.Unlock()
 	return s.db.Update(func(tx *bolt.Tx) error {
 		pb := tx.Bucket(bucketProjects)
 		if pb.Get([]byte(id)) == nil {
@@ -527,7 +662,7 @@ func (s *Store) DeleteProject(id string) error {
 		}
 		for _, b := range [][]byte{bucketFindings, bucketAssets, bucketTimeline, bucketApprovals,
 			bucketEvidence, bucketSubtasks, bucketSubtaskArchive, bucketAsks, bucketFacts, bucketLoot, bucketVTs,
-			bucketCredentials, bucketReceipts} {
+			bucketCredentials, bucketReceipts, bucketIdentities, bucketRTTasks, bucketEndpoints, bucketAuditEvents, bucketAttackGraph} {
 			bkt := tx.Bucket(b)
 			if bkt == nil {
 				continue
@@ -550,6 +685,26 @@ func (s *Store) DeleteProject(id string) error {
 
 // ---------- 发现 / 资产 / 时间线 ----------
 
+// s8Closed v8.4.0 方案v2 §2.1：项目 S8 阶段是否已收口（post_closure 标记判定依据）。
+func (s *Store) s8Closed(projectID string) bool {
+	var p Project
+	if err := s.db.View(func(tx *bolt.Tx) error {
+		return getJSON(tx, bucketProjects, projectID, &p)
+	}); err != nil {
+		return false
+	}
+	st, ok := p.StageStates["s8"]
+	return ok && st.Status == "done"
+}
+
+// notePostClosure v8.4.0 方案v2 §2.1：S8 收口后写入的记录打标记 + 时间线留痕
+// （报告-账本回写机制：补测轮产出必须回流报告，禁止账本与报告两套事实）。
+func (s *Store) notePostClosure(projectID, kind, ref string) {
+	_, _ = s.AddTimeline(&TimelineEvent{ProjectID: projectID, Stage: "s8",
+		Event: "🧾 S8 收口后新增/修订" + kind + " " + ref + " —— 报告须增补（report_version 递增并在「报告增补记录」节列出条目）",
+		Detail: "post_closure 自动标记（报告-账本回写机制）"})
+}
+
 func (s *Store) AddFinding(f *Finding) (string, error) {
 	// v4.6 B1 入口判重：归一化标题（小写/全角转半角/去空白）完全一致 → 拒绝并指认已有条目。
 	// 审计实证（某历史任务两条同题双记入库）——同根因合并在登记层完成，
@@ -559,6 +714,12 @@ func (s *Store) AddFinding(f *Finding) (string, error) {
 	}
 	f.ID = newID("F")
 	f.CreatedAt = time.Now()
+	if s.s8Closed(f.ProjectID) {
+		f.PostClosure = true
+		f.PostClosureRef = f.Stage // 复核 H3：post_closure_round=写入方 stage
+		s.notePostClosure(f.ProjectID, "发现", f.ID)
+	}
+	defer s.bumpEpoch(f.ProjectID, "findings") // v8.4.0 §3.5
 	return f.ID, s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketFindings, f.ID, f) })
 }
 
@@ -598,14 +759,28 @@ func (s *Store) findDuplicateFinding(projectID, title string) string {
 }
 
 // UpdateFinding v4.4：发现更新（反思门判据抽查降级用——确证未引判据 → 疑似+补证提示）。
+// v8.4.0 方案v2 §2.1：S8 收口后修订自动保留/置位 post_closure 标记（影响升级传播——
+// 报告旧叙述与账本不一致时由 S8 反向对账门拦截要求增补），并留痕。
 func (s *Store) UpdateFinding(f *Finding) error {
+	if !f.PostClosure && f.ProjectID != "" && s.s8Closed(f.ProjectID) {
+		f.PostClosure = true
+		if f.PostClosureRef == "" {
+			f.PostClosureRef = f.Stage // 复核 H3
+		}
+		s.notePostClosure(f.ProjectID, "发现修订", f.ID)
+	}
+	defer s.bumpEpoch(f.ProjectID, "findings") // v8.4.0 §3.5
 	return s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketFindings, f.ID, f) })
 }
 
 func (s *Store) AddAsset(a *Asset) (string, error) {
 	a.ID = newID("A")
 	a.CreatedAt = time.Now()
-	return a.ID, s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketAssets, a.ID, a) })
+	if err := s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketAssets, a.ID, a) }); err != nil {
+		return a.ID, err
+	}
+	s.bumpEpoch(a.ProjectID, "assets") // v8.4.0 §3.5
+	return a.ID, nil
 }
 
 // GetAsset v6.1.0（S1 修复方案②）：按 ID 取资产（update_asset 范围状态流转用）。
@@ -627,10 +802,15 @@ func (s *Store) GetAsset(projectID, assetID string) (*Asset, error) {
 
 // UpdateAsset v6.1.0（S1 修复方案②）：范围状态流转持久化（人工确认后 shadow_pending→in_scope）。
 func (s *Store) UpdateAsset(a *Asset) error {
-	return s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketAssets, a.ID, a) })
+	if err := s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketAssets, a.ID, a) }); err != nil {
+		return err
+	}
+	s.bumpEpoch(a.ProjectID, "assets") // v8.4.0 §3.5
+	return nil
 }
 
 func (s *Store) AddTimeline(t *TimelineEvent) (string, error) {
+	defer s.bumpEpoch(t.ProjectID, "timeline") // v8.4.0 §3.5
 	t.ID = newID("T")
 	t.CreatedAt = time.Now()
 	return t.ID, s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketTimeline, t.ID, t) })
@@ -698,6 +878,30 @@ func getProjectID(rec any) string {
 	case CredentialRecord: // v5.5.0 凭据仓库
 		return r.ProjectID
 	case *CredentialRecord:
+		return r.ProjectID
+	case IdentityRecord: // v8.9.0 身份台账
+		return r.ProjectID
+	case *IdentityRecord:
+		return r.ProjectID
+	case RedTeamTask: // v9.2.0 红队任务卡
+		return r.ProjectID
+	case *RedTeamTask:
+		return r.ProjectID
+	case AttackGraphRecord: // v9.5.0 攻击路径图
+		return r.ProjectID
+	case *AttackGraphRecord:
+		return r.ProjectID
+	case EndpointRecord: // v9.5.0 规范化端点
+		return r.ProjectID
+	case *EndpointRecord:
+		return r.ProjectID
+	case AuditEventRecord: // v9.5.0 审计事件
+		return r.ProjectID
+	case *AuditEventRecord:
+		return r.ProjectID
+	case PermitRecord: // v10.0.0 执行许可（Web 只读投影）
+		return r.ProjectID
+	case *PermitRecord:
 		return r.ProjectID
 	case ReceiptRecord: // v5.5.0 回执归档
 		return r.ProjectID
@@ -772,13 +976,18 @@ func (s *Store) ListTimeline(projectID string) ([]*TimelineEvent, error) {
 // ---------- 审批 ----------
 
 func (s *Store) AddApproval(a *Approval) (string, error) {
+	defer s.bumpEpoch(a.ProjectID, "approvals") // v8.4.0 §3.5
 	a.ID = newID("AP")
 	a.RequestedAt = time.Now()
 	return a.ID, s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketApprovals, a.ID, a) })
 }
 
 func (s *Store) SaveApproval(a *Approval) error {
-	return s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketApprovals, a.ID, a) })
+	if err := s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketApprovals, a.ID, a) }); err != nil {
+		return err
+	}
+	s.bumpEpoch(a.ProjectID, "approvals") // v8.4.0 §3.5
+	return nil
 }
 
 func (s *Store) GetApproval(id string) (*Approval, error) {
@@ -934,6 +1143,7 @@ func (s *Store) CardStats(projectID string) map[string]int {
 // ---------- 证据 ----------
 
 func (s *Store) AddEvidence(e *EvidenceRecord) (string, error) {
+	defer s.bumpEpoch(e.ProjectID, "evidence") // v8.4.0 §3.5
 	e.ID = newID("EV")
 	e.CreatedAt = time.Now()
 	return e.ID, s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketEvidence, e.ID, e) })
@@ -941,6 +1151,347 @@ func (s *Store) AddEvidence(e *EvidenceRecord) (string, error) {
 
 func (s *Store) ListEvidence(projectID string) ([]*EvidenceRecord, error) {
 	out, err := listBy[EvidenceRecord](s, bucketEvidence, projectID)
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, err
+}
+
+// ---------- 身份台账（v8.9.0 方案 §5.1 统一身份与凭证模型） ----------
+
+// IdentityRecord 身份台账单条记录——方案 §5.1 Identity 模型的引擎侧落地：
+// kind 承载能力层级（anonymous/authenticated/low_privilege/high_privilege/service），
+// state 承载有效性（active/expired/invalid/revoked）；二者组合与方案 §5.1 七态一一对应
+//（IdentityStateLabel 单一映射源）：ANONYMOUS/AUTHENTICATED/LOW_PRIVILEGE/HIGH_PRIVILEGE/
+// SERVICE_IDENTITY = kind+active；EXPIRED/INVALID = state（过期时间到点自动降 EXPIRED）。
+// 凭据以 credential_ref 引用（凭据仓库 cred- 记录），台账零明文。
+type IdentityRecord struct {
+	ID            string     `json:"id"` // idn- 前缀
+	ProjectID     string     `json:"project_id"`
+	Stage         string     `json:"stage"`
+	Name          string     `json:"name"`                     // 身份名（与凭据 identity 口径同源）
+	Kind          string     `json:"kind"`                     // anonymous/authenticated/low_privilege/high_privilege/service
+	State         string     `json:"state"`                    // active/expired/invalid/revoked
+	Role          string     `json:"role,omitempty"`           // 角色声明（应用侧角色名）
+	Tenant        string     `json:"tenant,omitempty"`         // 租户/适用范围声明
+	TargetRef     string     `json:"target_ref,omitempty"`     // 适用目标（多目标项目归属）
+	Source        string     `json:"source,omitempty"`         // 来源：user-provided/registration/loot/derived/blackbox/oob
+	AuthMethod    string     `json:"auth_method,omitempty"`    // 验证方式：bearer/cookie/basic/session/oauth/api-key
+	CredentialRef string     `json:"credential_ref,omitempty"` // 凭据引用（cred-，非明文）
+	EvidenceIDs   []string   `json:"evidence_ids,omitempty"`   // 获取/验证动作证据关联
+	AcquiredAt    time.Time  `json:"acquired_at"`
+	ExpiresAt     *time.Time `json:"expires_at,omitempty"` // 过期时间（到点自动降 EXPIRED）
+	Note          string     `json:"note,omitempty"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+	UpdatedBy     string     `json:"updated_by,omitempty"` // 状态流转留痕（状态机口径 §4.3）
+}
+
+// AddIdentity 新增身份台账记录。
+func (s *Store) AddIdentity(i *IdentityRecord) (string, error) {
+	defer s.bumpEpoch(i.ProjectID, "identity")
+	i.ID = newID("idn")
+	now := time.Now()
+	if i.AcquiredAt.IsZero() {
+		i.AcquiredAt = now
+	}
+	i.UpdatedAt = now
+	return i.ID, s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketIdentities, i.ID, i) })
+}
+
+// UpsertIdentity 原地更新身份台账记录（状态流转/信息补全）。
+func (s *Store) UpsertIdentity(i *IdentityRecord) error {
+	defer s.bumpEpoch(i.ProjectID, "identity")
+	i.UpdatedAt = time.Now()
+	return s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketIdentities, i.ID, i) })
+}
+
+// GetIdentity 取单条身份记录。
+func (s *Store) GetIdentity(projectID, id string) (*IdentityRecord, error) {
+	var out IdentityRecord
+	err := s.db.View(func(tx *bolt.Tx) error { return getJSON(tx, bucketIdentities, id, &out) })
+	if err != nil {
+		return nil, err
+	}
+	if out.ProjectID != projectID {
+		return nil, fmt.Errorf("身份 %s 不属于项目 %s", id, projectID)
+	}
+	return &out, nil
+}
+
+// ListIdentities 项目全部身份台账记录（按获取时间升序）。
+func (s *Store) ListIdentities(projectID string) ([]*IdentityRecord, error) {
+	out, err := listBy[IdentityRecord](s, bucketIdentities, projectID)
+	sort.Slice(out, func(i, j int) bool { return out[i].AcquiredAt.Before(out[j].AcquiredAt) })
+	return out, err
+}
+
+// DB v9.4.0：底层 bolt 句柄访问器（供引擎包事务级原子操作——红队卡 CAS 扣减；
+// 仅限同进程治理组件使用，模型/工具面不可达）。
+func (s *Store) DB() *bolt.DB { return s.db }
+
+// ---------- 红队授权任务卡（v9.2.0 方案 §6.3 红队任务链路治理） ----------
+
+// RedTeamTask 红队授权任务卡——方案 §6.3：红队模式不等于关闭限制；持久化、横向路径和
+// 高影响动作必须是显式的独立授权任务，不能因项目启用红队执行档就自动获得所有后续动作
+// 的授权。卡结构化承载：类别×目标级授权×时间窗×最大影响×证据要求×停止条件×审批绑定
+//（P0-03 参数摘要同款）。状态机：pending_approval（建卡待批）→ active（批准生效）→
+// consumed/cancelled/expired（消费/撤销/过期）。
+type RedTeamTask struct {
+	ID           string     `json:"id"` // rt- 前缀
+	ProjectID    string     `json:"project_id"`
+	Stage        string     `json:"stage"`
+	Category     string     `json:"category"`              // persistence/lateral/privesc/impact（四类高影响）
+	Target       string     `json:"target"`                // 目标级授权（网段/主机/应用）
+	ActionDigest string     `json:"action_digest,omitempty"` // 绑定动作参数摘要（P0-03 同款）
+	TimeWindow   string     `json:"time_window,omitempty"` // 时间窗（§6.3）
+	MaxImpact    string     `json:"max_impact,omitempty"`  // 最大影响上限（§6.3）
+	EvidenceReq  string     `json:"evidence_req,omitempty"` // 证据要求（§6.3）
+	StopCondition string    `json:"stop_condition,omitempty"` // 停止条件（§6.3）
+	Reason       string     `json:"reason,omitempty"`
+	Status       string     `json:"status"`                // pending_approval/active/consumed/cancelled
+	ApprovalID   string     `json:"approval_id,omitempty"` // 绑定审批工单（批准→active 联动）
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`  // 过期时间（到期重新授权）
+	// v9.4.0（方案 V1.0 §5.2/§5.3 精确授权）：以下字段全部参与执行校验，非仅展示
+	NotBefore         *time.Time `json:"not_before,omitempty"`          // 时间窗起点（未到即拒）
+	MaxImpactLevel    string     `json:"max_impact_level,omitempty"`    // 最大影响级别 readonly/probe/write/exec（从 max_impact 文本解析；空=未限制）
+	AllowedActions    []string   `json:"allowed_actions,omitempty"`     // v9.7.0（方案 V1.1 §4.2）：允许动作白名单（从 allowed_actions 参数解析）
+	MaxExecutionCount int        `json:"max_execution_count"`           // 执行次数配额（0 视为 1，默认单次）
+	ConsumedCount     int        `json:"consumed_count"`                // 已消费次数（原子扣减）
+	TaskID            string     `json:"task_id,omitempty"`             // 绑定任务 ID
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+// AddRedTeamTask 新增红队任务卡（初始 pending_approval）。
+func (s *Store) AddRedTeamTask(t *RedTeamTask) (string, error) {
+	defer s.bumpEpoch(t.ProjectID, "rt_task")
+	t.ID = newID("rt")
+	now := time.Now()
+	t.CreatedAt, t.UpdatedAt = now, now
+	if t.Status == "" {
+		t.Status = "pending_approval"
+	}
+	return t.ID, s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketRTTasks, t.ID, t) })
+}
+
+// UpsertRedTeamTask 原地更新任务卡（状态流转）。
+func (s *Store) UpsertRedTeamTask(t *RedTeamTask) error {
+	defer s.bumpEpoch(t.ProjectID, "rt_task")
+	t.UpdatedAt = time.Now()
+	return s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketRTTasks, t.ID, t) })
+}
+
+// GetRedTeamTask 取单条任务卡。
+func (s *Store) GetRedTeamTask(projectID, id string) (*RedTeamTask, error) {
+	var out RedTeamTask
+	err := s.db.View(func(tx *bolt.Tx) error { return getJSON(tx, bucketRTTasks, id, &out) })
+	if err != nil {
+		return nil, err
+	}
+	if out.ProjectID != projectID {
+		return nil, fmt.Errorf("任务卡 %s 不属于项目 %s", id, projectID)
+	}
+	return &out, nil
+}
+
+// ListRedTeamTasks 项目全部任务卡（按创建时间升序）。
+func (s *Store) ListRedTeamTasks(projectID string) ([]*RedTeamTask, error) {
+	out, err := listBy[RedTeamTask](s, bucketRTTasks, projectID)
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, err
+}
+
+// ---------- 攻击路径图（v9.5.0 方案 V1.0 §8.1 领域模型） ----------
+
+// AttackGraphRecord 攻击路径图——E4 产物：节点（资产/发现/身份）与边（原语解锁关系），
+// 来源确证发现与证据引用；created_by_task 关联任务（全链路可追溯）。
+type AttackGraphRecord struct {
+	ID             string    `json:"id"` // ag- 前缀
+	ProjectID      string    `json:"project_id"`
+	Nodes          []AttackNode `json:"nodes"`
+	Edges          []AttackEdge `json:"edges,omitempty"`
+	SourceFindings []string     `json:"source_findings,omitempty"`
+	CreatedByTask  string       `json:"created_by_task,omitempty"`
+	CreatedAt      time.Time    `json:"created_at"`
+}
+
+// AttackNode 攻击图节点。
+type AttackNode struct {
+	ID       string `json:"id"`   // n- 前缀
+	Kind     string `json:"kind"` // asset/finding/identity/impact
+	Label    string `json:"label"`
+}
+
+// AttackEdge 攻击图边。
+type AttackEdge struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	Kind string `json:"kind"` // primitive-grant/auth-boundary/pivot
+}
+
+// ---------- 规范领域模型（v9.5.0 方案 V1.0 §8.1 R6） ----------
+
+// EndpointRecord 规范化端点实体（§8.2：可复用接口/页面/服务入口；与 CoverageCell
+// 测试单元分离——覆盖单元引用 endpoint_id 而非字符串承载全部语义）。
+type EndpointRecord struct {
+	ID       string `json:"id"` // ep- 前缀
+	ProjectID string `json:"project_id"`
+	AssetID  string `json:"asset_id,omitempty"`
+	Scheme   string `json:"scheme,omitempty"`
+	Host     string `json:"host"`
+	Port     string `json:"port,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Method   string `json:"method,omitempty"`
+	Status   string `json:"status"` // open/closed/blocked
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// UpsertEndpointRecord 写入/更新规范化端点（host+path+method 归一键幂等）。
+func (s *Store) UpsertEndpointRecord(e *EndpointRecord) (string, error) {
+	defer s.bumpEpoch(e.ProjectID, "endpoint")
+	// 归一键幂等：同 project+host+path+method 已存在则返回既有 ID
+	existing, _ := s.ListEndpointRecords(e.ProjectID)
+	key := normEPKey(e.Host, e.Path, e.Method)
+	for _, x := range existing {
+		if normEPKey(x.Host, x.Path, x.Method) == key {
+			return x.ID, nil
+		}
+	}
+	e.ID = newID("ep")
+	now := time.Now()
+	if e.Status == "" {
+		e.Status = "open"
+	}
+	e.CreatedAt, e.UpdatedAt = now, now
+	return e.ID, s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketEndpoints, e.ID, e) })
+}
+
+func normEPKey(host, path, method string) string {
+	return host + "|" + path + "|" + method
+}
+
+// ListEndpointRecords 项目端点清单。
+func (s *Store) ListEndpointRecords(projectID string) ([]*EndpointRecord, error) {
+	out, err := listBy[EndpointRecord](s, bucketEndpoints, projectID)
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, err
+}
+
+// AuditEventRecord 统一审计事件（§8.4：追加写入；关联 ID 贯通 project/task/engine/action；
+// 决策/原因码/策略版本——全链路可从报告反查）。
+type AuditEventRecord struct {
+	ID            string    `json:"id"` // ae- 前缀
+	ProjectID     string    `json:"project_id"`
+	TaskID        string    `json:"task_id,omitempty"`
+	EngineID      string    `json:"engine_id,omitempty"`
+	ActionID      string    `json:"action_id,omitempty"`
+	Action        string    `json:"action,omitempty"`
+	Decision      string    `json:"decision,omitempty"`       // ALLOW/DENY/WAIT_APPROVAL/STATE_CHANGE
+	ReasonCode    string    `json:"reason_code,omitempty"`
+	PolicyVersion string    `json:"policy_version,omitempty"`
+	CorrelationID string    `json:"correlation_id,omitempty"`
+	Actor         string    `json:"actor,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// AddAuditEvent 追加审计事件（写侧单一入口；不提供修改接口——追加不可变语义）。
+func (s *Store) AddAuditEvent(e *AuditEventRecord) (string, error) {
+	defer s.bumpEpoch(e.ProjectID, "audit_event")
+	e.ID = newID("ae")
+	e.CreatedAt = time.Now()
+	return e.ID, s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketAuditEvents, e.ID, e) })
+}
+
+// ListAuditEvents 项目审计事件清单（按时间升序）。
+func (s *Store) ListAuditEvents(projectID string) ([]*AuditEventRecord, error) {
+	out, err := listBy[AuditEventRecord](s, bucketAuditEvents, projectID)
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, err
+}
+
+// ---------- 执行许可（v9.7.0 方案 V1.1 §3.4） ----------
+
+// PermitRecord 执行许可：PEP 批准后签发、执行器消费的凭据（摘要/审批/时效/单次）。
+type PermitRecord struct {
+	PermitID      string    `json:"permit_id"` // pm- 前缀
+	ProjectID     string    `json:"project_id"`
+	Stage         string    `json:"stage"`
+	ApprovalID    string    `json:"approval_id"`
+	ActionDigest  string    `json:"action_digest"`
+	Risk          string    `json:"risk"`
+	IssuedAt      time.Time `json:"issued_at"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	MaxExecutions int       `json:"max_executions"`
+	ConsumedCount int       `json:"consumed_count"`
+	Status        string    `json:"status"` // active/consumed/expired/revoked
+}
+
+// GetPermit 读取单条许可。
+func (s *Store) GetPermit(id string) (*PermitRecord, error) {
+	var out PermitRecord
+	err := s.db.View(func(tx *bolt.Tx) error { return getJSON(tx, bucketPermits, id, &out) })
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListPermits 项目许可清单（v10.0.0 Web 只读投影；签发序倒序——最新签发在前）。
+func (s *Store) ListPermits(projectID string) ([]*PermitRecord, error) {
+	out, err := listBy[PermitRecord](s, bucketPermits, projectID)
+	sort.Slice(out, func(i, j int) bool { return out[i].IssuedAt.After(out[j].IssuedAt) })
+	return out, err
+}
+
+// ---------- 任务图快照（v9.6.0 方案 V1.0 §7.4 P0-05 调度状态持久化） ----------
+
+// TaskGraphSnapshot 任务图持久化快照（project|stage 一张图；恢复时重建调度状态）。
+type TaskGraphSnapshot struct {
+	ProjectID string          `json:"project_id"`
+	Stage     string          `json:"stage"`
+	Nodes     []GraphNodeSnapshot `json:"nodes"`
+	SavedAt   time.Time       `json:"saved_at"`
+}
+
+// GraphNodeSnapshot 单节点快照（含租约——恢复后过期租约扫描置回可领取）。
+type GraphNodeSnapshot struct {
+	ID          string     `json:"id"`
+	DependsOn   []string   `json:"depends_on,omitempty"`
+	State       int        `json:"state"`
+	IdentityKey string     `json:"identity_key,omitempty"`
+	LeaseOwner  string     `json:"lease_owner,omitempty"`
+	LeaseUntil  *time.Time `json:"lease_until,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+}
+
+// SaveTaskGraphSnapshot 保存任务图快照（project+stage 覆盖写）。
+func (s *Store) SaveTaskGraphSnapshot(snap *TaskGraphSnapshot) error {
+	key := snap.ProjectID + "|" + snap.Stage
+	snap.SavedAt = time.Now()
+	return s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketTaskGraphs, key, snap) })
+}
+
+// LoadTaskGraphSnapshot 读取任务图快照（无快照返回 nil）。
+func (s *Store) LoadTaskGraphSnapshot(projectID, stage string) (*TaskGraphSnapshot, error) {
+	var out TaskGraphSnapshot
+	key := projectID + "|" + stage
+	err := s.db.View(func(tx *bolt.Tx) error { return getJSON(tx, bucketTaskGraphs, key, &out) })
+	if err != nil {
+		return nil, nil // 无快照不视为错误
+	}
+	return &out, nil
+}
+
+// AddAttackGraph 新增攻击路径图。
+func (s *Store) AddAttackGraph(g *AttackGraphRecord) (string, error) {
+	defer s.bumpEpoch(g.ProjectID, "attack_graph")
+	g.ID = newID("ag")
+	g.CreatedAt = time.Now()
+	return g.ID, s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketAttackGraph, g.ID, g) })
+}
+
+// ListAttackGraphs 项目全部攻击路径图（按创建时间升序）。
+func (s *Store) ListAttackGraphs(projectID string) ([]*AttackGraphRecord, error) {
+	out, err := listBy[AttackGraphRecord](s, bucketAttackGraph, projectID)
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out, err
 }
@@ -959,18 +1510,69 @@ type CoverageEntry struct {
 	// v4.6 E3 负结果语义：negative_valid（有有效请求/响应原文支撑的真阴性）/
 	// undetermined_timeout（超时未定性）/ blocked_ratelimit / blocked_waf / not_tested。
 	// 前两类之外的状态值不得支撑 ruled_out/no_issue_found 终态（orchestrator 强制）。
-	ObservedResult string    `json:"observed_result,omitempty"`
-	Depth          string    `json:"depth,omitempty"` // v7.0.0 深度阶梯 D0-D4（盲态类真阴性终态门槛=D2 差分对照 + OOB 通道健康）
-	Count          int       `json:"count"`           // 该单元测试次数
-	FirstSeen      time.Time `json:"first_seen"`
-	LastSeen       time.Time `json:"last_seen"`
+	ObservedResult string `json:"observed_result,omitempty"`
+	Depth          string `json:"depth,omitempty"` // v7.0.0 深度阶梯 D0-D4（盲态类真阴性终态门槛=D2 差分对照 + OOB 通道健康）
+	// v7.9.0 G1（docs/优化方案_多目标全覆盖与反幻觉能力总案 §一）：category 由引擎按
+	// vuln_class 白名单映射写入（CategoryForVulnClass 单一事实源），禁止模型事后归类——
+	// 「资产测绘 74 实为 55」类手切统计错误（H1）从源头消灭。
+	Category string `json:"category,omitempty"` // asset/foothold/persist/vuln/T
+	// v7.9.0 G1：多目标条目显式目标归属（update_coverage targets 参数；空=按 endpoint 提取单目标）——
+	// 分目标统计从「机械不可复现」（H3）变为 targets[] 优先、endpoint 词边界归因兜底的确定性函数。
+	Targets   []string  `json:"targets,omitempty"`
+	// v8.5.0 G1/P0-4：结构化类声明（模型显式携带、引擎白名单校验）——P1-8 结构化类判定与
+	// P2-12 深度门槛矩阵的结构化事实源；空=旧数据（回退关键字兼容路径）。
+	Classes []string `json:"classes,omitempty"`
+	// v8.5.0 S4/P2-11：规范假设账（family/result/evidence_ref 数组的 JSON 落库）——
+	// 假设密度门的分子来源与报告假设覆盖统计的事实源。
+	HypothesesJSON string    `json:"hypotheses,omitempty"`
+	// v8.5.0 终审 I-2：探测失败台账（UTC 日期序列，仅 undetermined_timeout/blocked_ratelimit
+	// 观测按日累积、合并追加不覆盖；通道阻断不产生台账）——主机免测跨时点举证的结构化事实源，
+	// 修复「同键合并覆盖 ObservedResult 后通道失败日借 FirstSeen 充当免测窗口」的口径漏洞。
+	ProbeFailDays []string `json:"probe_fail_days,omitempty"`
+	// v8.9.0（方案 §5.2 覆盖维度 身份维）：身份台账引用（idn- 前缀或 anonymous）——
+	// 灰盒身份矩阵（身份×端点授权观测）的覆盖单元身份维事实源；空=未按身份区分（匿名面/通用单元）。
+	IdentityRef string `json:"identity_ref,omitempty"`
+	Count         int       `json:"count"` // 该单元测试次数
+	// v8.4.0 方案v2 §2.1：S8 收口后新增/更新自动置位——S8 统计口径漂移与报告增补的结构化事实源
+	// 复核 H3：post_closure_round 来源标记（值=写入方 stage）
+	PostClosure    bool      `json:"post_closure,omitempty"`
+	PostClosureRef string    `json:"post_closure_ref,omitempty"`
+	FirstSeen   time.Time `json:"first_seen"`
+	LastSeen    time.Time `json:"last_seen"`
+}
+
+// CategoryForVulnClass v7.9.0 G1：vuln_class → category 白名单映射（引擎写侧单一事实源，
+// 与 tools-extra/gen-selfcheck.py 离线核验器同源对照）。归类口径与优化方案 §0.1 一致：
+// 资产测绘→asset / 后渗透与横向→foothold / T 条目归宿→T / 持久化→persist / 其余→vuln。
+func CategoryForVulnClass(vc string) string {
+	c := strings.TrimSpace(vc)
+	switch {
+	case strings.HasPrefix(c, "资产测绘"):
+		return "asset"
+	case strings.HasPrefix(c, "后渗透"):
+		return "foothold"
+	case strings.Contains(c, "条目归宿"):
+		return "T"
+	case strings.HasPrefix(c, "持久化"):
+		return "persist"
+	default:
+		return "vuln"
+	}
 }
 
 // normCoverageEndpoint v4.6 V6：覆盖单元键归一化——去 scheme 前缀（http:// / https://）、
 // 去首尾空白与结尾斜杠。审计实证（某历史任务：`www.` 与 `https://www.` 两键并存产生 9 个僵尸
 // needs_follow_up，真实盲区被高估 9 倍）：键计算一律用归一化形态，展示保留首见原文。
-func normCoverageEndpoint(ep string) string {
-	e := strings.TrimSpace(ep)
+// NowFunc v8.5.0 终审 I-2：时间源（UTC 台账日期取用；测试可注入固定时钟）。
+var NowFunc = time.Now
+
+// isProbeFailObserved v8.5.0 终审 I-2：观测是否为真实探测失败（台账入账口径）——
+// 通道阻断（channel_blocked）不属真实探测失败，不得充当跨时点免测窗口。
+func isProbeFailObserved(observed string) bool {
+	return observed == "undetermined_timeout" || observed == "blocked_ratelimit"
+}
+
+func normCoverageEndpoint(ep string) string {	e := strings.TrimSpace(ep)
 	e = strings.TrimPrefix(e, "https://")
 	e = strings.TrimPrefix(e, "http://")
 	e = strings.TrimSuffix(e, "/")
@@ -983,6 +1585,12 @@ func NormCoverageEndpoint(ep string) string { return normCoverageEndpoint(ep) }
 
 func (s *Store) UpsertCoverage(c *CoverageEntry) (*CoverageEntry, error) {
 	key := strings.Join([]string{c.ProjectID, normCoverageEndpoint(c.Endpoint), c.Param, c.VulnClass}, "\x00")
+	// v8.4.0 方案v2 §2.1：S8 收口后写入的覆盖单元自动打 post_closure 标记
+	postClosure := s.s8Closed(c.ProjectID)
+	if postClosure {
+		c.PostClosure = true
+		c.PostClosureRef = c.Stage // 复核 H3
+	}
 	err := s.db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket(bucketCoverage)
 		if raw := b.Get([]byte(key)); raw != nil {
@@ -994,11 +1602,38 @@ func (s *Store) UpsertCoverage(c *CoverageEntry) (*CoverageEntry, error) {
 				old.ObservedResult = c.ObservedResult
 				old.Depth = c.Depth // v7.0.0 核对加固⑦：Depth 必须随更新回写——同键二次提交带 depth 会被静默丢弃（盲态门复核场景必现）
 				old.Stage = c.Stage
+				// v7.9.0 G1：Category/Targets 随更新回写（同键二次提交声明 targets 变化须生效）
+				if c.Category != "" {
+					old.Category = c.Category
+				}
+			if len(c.Targets) > 0 {
+				old.Targets = c.Targets
+			}
+			// v8.5.0 G1/P0-4：Classes 随更新回写（同键二次提交声明类变化须生效）
+			if len(c.Classes) > 0 {
+				old.Classes = c.Classes
+			}
+			// v8.5.0 S4/P2-11：hypotheses 假设账随更新回写
+			if c.HypothesesJSON != "" {
+				old.HypothesesJSON = c.HypothesesJSON
+			}
+			// v8.5.0 终审 I-2：探测失败台账按日累积（合并追加不覆盖；仅真实探测失败观测入账）
+			if isProbeFailObserved(c.ObservedResult) {
+				old.ProbeFailDays = append(old.ProbeFailDays, NowFunc().UTC().Format("2006-01-02"))
+			}
+			if postClosure && !old.PostClosure {
+					old.PostClosure = true
+					old.PostClosureRef = c.Stage // 复核 H3
+					s.notePostClosure(c.ProjectID, "覆盖单元", c.Endpoint)
+				}
 				old.LastSeen = time.Now()
 				return b.Put([]byte(key), mustJSON(&old))
 			}
 		}
 		c.Count = 1
+		if isProbeFailObserved(c.ObservedResult) {
+			c.ProbeFailDays = []string{NowFunc().UTC().Format("2006-01-02")}
+		}
 		c.FirstSeen = time.Now()
 		c.LastSeen = time.Now()
 		return b.Put([]byte(key), mustJSON(c))
@@ -1067,26 +1702,31 @@ func (s *Store) AddUsage(projectID, stage string, inTokens, outTokens int64) (*U
 
 // AddUsageExt v7.5.0（A4）：带缓存用量的累计入账（cache 读/写分开分账）。
 func (s *Store) AddUsageExt(projectID, stage string, inTokens, outTokens, cacheRead, cacheWrite int64) (*UsageRecord, error) {
-	rec := UsageRecord{ProjectID: projectID, ByStage: map[string]int64{}}
-	_ = s.db.View(func(tx *bolt.Tx) error {
+	// v8.2.0 E1（三视角审计·工程 A1/E1）：读-改-写合并进单个 Update 事务——原 View 读 +
+	// Update 写两事务并发丢更新（主线/子代理/chat 三路入账，token 少记 → 熔断线被低估
+	// 推迟甚至不触发）；bbolt 写事务互斥即原子。View 失败吞错路径随之消失。
+	var rec UsageRecord
+	err := s.db.Update(func(tx *bolt.Tx) error {
+		rec = UsageRecord{ProjectID: projectID, ByStage: map[string]int64{}}
 		if raw := tx.Bucket(bucketUsage).Get([]byte(projectID)); raw != nil {
-			_ = json.Unmarshal(raw, &rec)
+			if jerr := json.Unmarshal(raw, &rec); jerr != nil {
+				return jerr
+			}
 		}
-		return nil
+		if rec.ByStage == nil {
+			rec.ByStage = map[string]int64{}
+		}
+		total := inTokens + outTokens
+		rec.TotalTokens += total
+		rec.InTokens += inTokens
+		rec.OutTokens += outTokens
+		rec.CacheReadTokens += cacheRead
+		rec.CacheWriteTokens += cacheWrite
+		rec.ByStage[stage] += total
+		rec.Calls++
+		rec.UpdatedAt = time.Now()
+		return putJSON(tx, bucketUsage, projectID, &rec)
 	})
-	if rec.ByStage == nil {
-		rec.ByStage = map[string]int64{}
-	}
-	total := inTokens + outTokens
-	rec.TotalTokens += total
-	rec.InTokens += inTokens
-	rec.OutTokens += outTokens
-	rec.CacheReadTokens += cacheRead
-	rec.CacheWriteTokens += cacheWrite
-	rec.ByStage[stage] += total
-	rec.Calls++
-	rec.UpdatedAt = time.Now()
-	err := s.db.Update(func(tx *bolt.Tx) error { return putJSON(tx, bucketUsage, projectID, &rec) })
 	return &rec, err
 }
 
@@ -1391,6 +2031,28 @@ func (s *Store) LastEvidenceIDs(projectID, stage string, n int) []string {
 		if stage == "" || all[i].Stage == stage {
 			ids = append(ids, all[i].ID)
 		}
+	}
+	return ids
+}
+
+// LastActionEvidenceIDs v8.8.0 P0-05（方案 §5.3/§14.1）：最近 n 条真实动作证据编号——
+// 供确证 Finding 的证据关联。与 LastEvidenceIDs 的差别：被治理门拦截/拒绝的动作审计记录
+//（Risk=Forbidden）不计入——审计留痕是治理事实，不是漏洞证据（方案 §5.3：证据须有可信度
+// 与完整性状态，拦截回执不支撑测试结论）。
+func (s *Store) LastActionEvidenceIDs(projectID, stage string, n int) []string {
+	all, err := s.ListEvidence(projectID)
+	if err != nil {
+		return nil
+	}
+	var ids []string
+	for i := len(all) - 1; i >= 0 && len(ids) < n; i-- {
+		if stage != "" && all[i].Stage != stage {
+			continue
+		}
+		if all[i].Risk == "FORBIDDEN" {
+			continue
+		}
+		ids = append(ids, all[i].ID)
 	}
 	return ids
 }
@@ -1905,5 +2567,148 @@ func (s *Store) GetCandidate(id string) (*Candidate, error) {
 func (s *Store) ListCandidates(projectID string) ([]*Candidate, error) {
 	out, err := listBy[Candidate](s, bucketCandidates, projectID)
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out, err
+}
+
+// RevokeActivePermits v9.7.2：项目熔断撤销全部 active Permit（事务内先收集后回写）。
+func (s *Store) RevokeActivePermits(projectID string) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		bkt := tx.Bucket([]byte("permits"))
+		if bkt == nil {
+			return nil
+		}
+		var keys [][]byte
+		var vals [][]byte
+		c := bkt.Cursor()
+		for k, v := c.First(); k != nil; k, v = c.Next() {
+			var pr PermitRecord
+			if json.Unmarshal(v, &pr) == nil && pr.ProjectID == projectID && pr.Status == "active" {
+				pr.Status = "revoked"
+				data, merr := json.Marshal(&pr)
+				if merr != nil {
+					continue
+				}
+				keys = append(keys, []byte(k))
+				vals = append(vals, data)
+			}
+		}
+		for i := range keys {
+			if err := bkt.Put(keys[i], vals[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SubmitWithPayload v9.8.0（方案 V1.1 §4.5 R02）：向项目阶段任务图提交带 Payload 的任务。
+func (s *Store) SubmitWithPayload(projectID, stage, taskID string, payload map[string]string) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		bkt := tx.Bucket([]byte("task_graphs"))
+		if bkt == nil {
+			return nil
+		}
+		key := projectID + "|" + stage
+		var snap TaskGraphSnapshot
+		if v := bkt.Get([]byte(key)); v != nil {
+			if jerr := json.Unmarshal(v, &snap); jerr != nil {
+				snap = TaskGraphSnapshot{ProjectID: projectID, Stage: stage}
+			}
+		} else {
+			snap = TaskGraphSnapshot{ProjectID: projectID, Stage: stage}
+		}
+		snap.Nodes = append(snap.Nodes, GraphNodeSnapshot{
+			ID: taskID, State: 1, // TaskReady
+			Labels: payload,
+		})
+		snap.SavedAt = time.Now()
+		data, _ := json.Marshal(&snap)
+		return bkt.Put([]byte(key), data)
+	})
+}
+
+// SubmitWithDeps v9.8.0：向项目阶段任务图提交带依赖的任务。
+func (s *Store) SubmitWithDeps(projectID, stage, taskID string, deps []string) error {
+	return s.db.Update(func(tx *bolt.Tx) error {
+		bkt := tx.Bucket([]byte("task_graphs"))
+		if bkt == nil {
+			return nil
+		}
+		key := projectID + "|" + stage
+		var snap TaskGraphSnapshot
+		if v := bkt.Get([]byte(key)); v != nil {
+			if jerr := json.Unmarshal(v, &snap); jerr != nil {
+				snap = TaskGraphSnapshot{ProjectID: projectID, Stage: stage}
+			}
+		} else {
+			snap = TaskGraphSnapshot{ProjectID: projectID, Stage: stage}
+		}
+		snap.Nodes = append(snap.Nodes, GraphNodeSnapshot{
+			ID: taskID, State: 1, DependsOn: deps,
+		})
+		snap.SavedAt = time.Now()
+		data, _ := json.Marshal(&snap)
+		return bkt.Put([]byte(key), data)
+	})
+}
+
+// TaskGraphStatus 查询任务图中节点状态（字符串形式）。
+func (s *Store) TaskGraphStatus(projectID, stage, taskID string) string {
+	var snap TaskGraphSnapshot
+	err := s.db.View(func(tx *bolt.Tx) error {
+		bkt := tx.Bucket([]byte("task_graphs"))
+		if bkt == nil {
+			return nil
+		}
+		key := projectID + "|" + stage
+		return getJSON(tx, bucketTaskGraphs, key, &snap)
+	})
+	if err != nil {
+		return "LOAD_ERROR"
+	}
+	for _, n := range snap.Nodes {
+		if n.ID == taskID {
+			switch n.State {
+			case 0:
+				return "PENDING"
+			case 1:
+				return "READY"
+			case 2:
+				return "RUNNING"
+			case 3:
+				return "SUCCEEDED"
+			case 4:
+				return "FAILED"
+			case 5:
+				return "BLOCKED"
+			case 6:
+				return "CANCELLED"
+			}
+			return "UNKNOWN"
+		}
+	}
+	return "NOT_FOUND"
+}
+
+// LoadAllTaskGraphSnapshots v9.8.0：加载项目全部阶段任务图快照。
+func (s *Store) LoadAllTaskGraphSnapshots(projectID string) ([]TaskGraphSnapshot, error) {
+	var out []TaskGraphSnapshot
+	err := s.db.View(func(tx *bolt.Tx) error {
+		bkt := tx.Bucket([]byte("task_graphs"))
+		if bkt == nil {
+			return nil
+		}
+		prefix := []byte(projectID + "|")
+		c := bkt.Cursor()
+		for k, v := c.First(); k != nil; k, v = c.Next() {
+			if len(k) > len(prefix) && string(k[:len(prefix)]) == string(prefix) {
+				var snap TaskGraphSnapshot
+				if json.Unmarshal(v, &snap) == nil {
+					out = append(out, snap)
+				}
+			}
+		}
+		return nil
+	})
 	return out, err
 }

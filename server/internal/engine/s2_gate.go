@@ -32,6 +32,16 @@ var s2RequiredDeliverables = []string{
 // ②checklist.json 存在时必须可解析（fail-closed——坏 JSON 让 S4/S5 覆盖下限门静默失效）；
 // ③多目标逐目标归宿对账（覆盖/资产/交付物语料，含待续清单与档案目标显式归宿）。
 // 由 complete_stage 前置门与 deterministicGate（s2 进入无条件名单）共同调用。
+// stepTagPresent v8.2.0 S12：步骤标签词边界存在性检查（\bS2-N\b——S2-10/11 不再
+// 顶替 S2-1；标签尾部后随数字时不算命中）。
+func stepTagPresent(subTitles, tag string) bool {
+	re, err := regexp.Compile(`\b` + regexp.QuoteMeta(tag) + `\b`)
+	if err != nil {
+		return strings.Contains(subTitles, tag)
+	}
+	return re.MatchString(subTitles)
+}
+
 func (o *Orchestrator) s2ClosureIssues(p *store.Project) []string {
 	issues := []string{}
 	for _, f := range s2RequiredDeliverables {
@@ -102,7 +112,9 @@ func (o *Orchestrator) s2ClosureIssues(p *store.Project) []string {
 				}
 			}
 			missing, matched := targetCoverageRecon(targets, cb.String(), o.deliverablesText(p.ID))
-			if matched >= 2 && len(missing) > 0 {
+			// v8.2.0 S3（三视角审计·实战 B-1）：阈值对齐 v6.4.0 收敛口径（s4/s5/s6 已改，
+			// s2 漏改）——matched>=1 && missing<总数；双目标只覆盖一个不再静默过收口。
+			if matched >= 1 && len(missing) > 0 && len(missing) < len(targets) {
 				issues = append(issues, fmt.Sprintf(
 					"S2 逐目标对账：%d/%d 个目标无覆盖登记、无资产记录、未列入交付物（含待续清单/档案目标）（%s）——多目标项目 S2 必须逐目标产出攻击面结论；确属本轮无法覆盖的写入待续清单，或按 s2.md S2-5 档案目标硬判据降级留痕，再收口",
 					len(missing), len(targets), truncateText(strings.Join(missing, "、"), 120)))
@@ -122,7 +134,8 @@ func (o *Orchestrator) s2ClosureIssues(p *store.Project) []string {
 	missingSteps := []string{}
 	for i := 1; i <= 11; i++ {
 		tag := fmt.Sprintf("S2-%d", i)
-		if !strings.Contains(subTitles, tag) {
+		// v8.2.0 S12：词边界匹配——S2-1 曾被含 S2-10/S2-11 的标题子串满足（漏拦方向）
+		if !stepTagPresent(subTitles, tag) {
 			missingSteps = append(missingSteps, tag)
 		}
 	}
@@ -180,7 +193,9 @@ func (o *Orchestrator) singleTargetScopeViolations(p *store.Project, target stri
 		return fmt.Sprintf("%s（范围门：%s）", truncateText(target, 60), truncateText(firstLine(smsg), 100))
 	}
 	if atHost != "" {
-		if hblocked, hmsg := o.scopeGate(p, " "+atHost); hblocked {
+		// v8.4.0 方案v2 §4.6：伪命令带 ssh 锚定——@host 连接目标是真实网络意图，必须走
+		// ssh user@host 提取路径（不受裸 token 保留 TLD 排除影响），不得降级为裸域名候选
+		if hblocked, hmsg := o.scopeGate(p, "ssh ops@"+atHost); hblocked {
 			return fmt.Sprintf("%s（范围门：user@host 行 → %s）", truncateText(target, 60), truncateText(firstLine(hmsg), 100))
 		}
 	}

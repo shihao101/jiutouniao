@@ -45,7 +45,7 @@ strings Payload/*.app/* | grep -E "https?://|api\.|token|key" | sort -u | head -
 
 1. **无设备（默认档）**：静态全量（本技能主体）+ 网络面回注（客户端泄露 API → authz-diff/api-idor）——动态轨整体 needs_follow_up 并给出所需设备清单。
 2. **有越狱设备/可注入通道**：探针 `ssh <ios> "uname -a"` + Frida 注入（frida-server iOS 版）；可执行：运行时 hook（越权函数参数观察）、keychain 导出（联动凭据仓库登记）、SSL Pinning 绕过（Frida 脚本 + 抓包链验证——判据：绕过后的 API 流量完整可见）。
-3. **模拟器/签名重签**：应用重签（codesign — 多数企业应用可重签进模拟器——isolated_lab）→ 动态基础轨。
+3. **模拟器/签名重签**：应用重签（codesign — 多数企业应用可重签进模拟器——redteam）→ 动态基础轨。
 4. **测试收口**：静态候选（keychain/日志/剪贴板/证书校验）逐项到动态验证单（对齐 app-dynamic-audit v5.6.0 格式）；无法验证的候选 confidence=待查。
 
 ### 工具探针

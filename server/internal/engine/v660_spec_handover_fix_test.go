@@ -81,7 +81,7 @@ func TestV660SpecHandoverHint(t *testing.T) {
 }
 
 // TestV660SpecHandoverS6Visibility v6.6.1 核对轮：spec V3 条目在 S6 上下文独立小节保持在场
-//（可见性窗口 S5+S6 贯穿；独立小节不与 S5 行清单 20 条截断竞争）。
+// （可见性窗口 S5+S6 贯穿；独立小节不与 S5 行清单 20 条截断竞争）。
 func TestV660SpecHandoverS6Visibility(t *testing.T) {
 	o, _ := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-23T00:00:00Z", ID: "P-V661-S6SPEC",

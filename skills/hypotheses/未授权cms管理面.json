@@ -1,0 +1,9 @@
+{
+ "class": "未授权/CMS管理面",
+ "density_min": 0.8,
+ "families": [
+  "管理面未授权访问",
+  "actuator与调试端点",
+  "默认路径与自述面"
+ ]
+}

@@ -493,7 +493,7 @@ func TestV670S6DeliverablesGuardOff(t *testing.T) {
 // ---------- S6-⑤ 反思门 S6 专项核查节 ----------
 
 // TestV670S6ReflectSection S6-⑤：reflectStage(s6) 真实构建的审查提示词含 S6 专项核查节
-//（S6-4/S6-6 红线 + 承接留痕 + 拓扑引用四问），与 s3/s7/s8 专项节同机制。
+// （S6-4/S6-6 红线 + 承接留痕 + 拓扑引用四问），与 s3/s7/s8 专项节同机制。
 func TestV670S6ReflectSection(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-23T00:00:00Z", ID: "P-V670-RF",
@@ -529,7 +529,7 @@ func TestV670S6ReflectSection(t *testing.T) {
 // ---------- S6-⑦ 上下文在场性补块 ----------
 
 // TestV670S6ContextBlocks S6-⑦：s6 上下文注入 L2 审批工单状态块、扇出提示、K5 心跳产物
-//（存在→状态在场；缺失→缺失提示）、原语图指针（存在→缺口数在场）；s7 无 K5/原语图块。
+// （存在→状态在场；缺失→缺失提示）、原语图指针（存在→缺口数在场）；s7 无 K5/原语图块。
 func TestV670S6ContextBlocks(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-23T00:00:00Z", ID: "P-V670-CTX",
@@ -589,7 +589,7 @@ func TestV670S6K5MissingHint(t *testing.T) {
 }
 
 // TestV670LoopbackOverBudget S6-⑨ 方案测试③：额度内 3 次放行后，第 4 次超额显式拒绝
-//（留痕 + 不改状态——v5.5.0 方案 D 既有语义不变）。
+// （留痕 + 不改状态——v5.5.0 方案 D 既有语义不变）。
 func TestV670LoopbackOverBudget(t *testing.T) {
 	o, st := v550Orchestrator(t)
 	// v7.1.0：本用例锁定旧固定上限语义——显式关闭自主框架（动态额度见 v710_autonomy_test）
@@ -638,9 +638,9 @@ func TestV670S6ThreeGatePathsUnchanged(t *testing.T) {
 	}
 	code := string(raw)
 	for _, call := range []string{
-		"gateIssues := o.deterministicGate(p, stageID)",                  // auto_close 代收口（v5.1.3 修复①b）
+		"gateIssues := o.deterministicGate(p, stageID)",                   // auto_close 代收口（v5.1.3 修复①b）
 		"if issues := o.deterministicGate(p, stageID); len(issues) > 0 {", // 三振降级 + 反思 PASS 名单
-		"issues := o.deterministicGate(p, stageID)",                      // 反思 LLM 三连失败
+		"issues := o.deterministicGate(p, stageID)",                       // 反思 LLM 三连失败
 	} {
 		if !strings.Contains(code, call) {
 			t.Errorf("deterministicGate 调用点缺失（三条既有路径防回归）: %s", call)

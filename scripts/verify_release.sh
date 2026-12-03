@@ -25,7 +25,8 @@ echo "== 九头鸟发版核查 v$VER =="
 item "Go 编译"            "$GO_BIN" build ./...
 item "Go vet"            "$GO_BIN" vet ./...
 item "Go 全量测试"        "$GO_BIN" test -count=1 ./...
-item "版本更新记录含当前版本" bash -c "grep -q \"v$VER\" $R/web-app/src/pages/ChangelogPage.vue"
+# v8.4.1 I4：更新记录数据外置——检查 data/changelog.js，回退 ChangelogPage.vue
+item "版本更新记录含当前版本" bash -c "grep -q \"v$VER\" $R/web-app/src/data/changelog.js 2>/dev/null || grep -q \"v$VER\" $R/web-app/src/pages/ChangelogPage.vue"
 item "README 版本行一致"     bash -c "grep -qF \"当前版本 **v$VER**\" $R/README.md"
 item "README 技能数一致($SKILL_N)" bash -c "grep -q \"目录 $SKILL_N 个中文攻击剧本\" $R/README.md"
 item "技能引用零悬空"        bash -c "cd $R && grep -rhoE 'load_skill[ （]+[a-zA-Z0-9_-]+' heads/ skills/ prompts/ | grep -oE '[a-zA-Z0-9_-]+$' | grep -v '^query$' | sort -u | while read id; do [ -f \"skills/\$id.md\" ] || echo \"dangling: \$id\"; done | wc -l | grep -q '^0$'"

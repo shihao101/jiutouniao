@@ -110,10 +110,10 @@ type aResp struct {
 	Content    []aBlock `json:"content"`
 	StopReason string   `json:"stop_reason"` // end_turn / tool_use / max_tokens
 	Usage      struct {
-		InputTokens      int `json:"input_tokens"`
-		OutputTokens     int `json:"output_tokens"`
+		InputTokens  int `json:"input_tokens"`
+		OutputTokens int `json:"output_tokens"`
 		// v7.5.0（A4）：前缀缓存用量（读=命中折扣计费，写=首次标记加成计费），未回报时为 0
-		CacheReadInputTokens    int `json:"cache_read_input_tokens"`
+		CacheReadInputTokens     int `json:"cache_read_input_tokens"`
 		CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
 	Error *struct {
@@ -207,7 +207,12 @@ func (c *anthropicClient) chatOnce(ctx context.Context, body []byte) (Message, U
 		return Message{}, Usage{}, fmt.Errorf("LLM 请求失败: %w", err)
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, c.opts.withDefaults().ResponseMaxBytes))
+	// v8.2.0 E5（三视角审计·工程 B1）：ReadAll 错误如实上抛——原吞错把半截数据送解析，
+	// 超时被伪装成"响应解析失败"（对齐 OpenAI 侧 v6.0.1 P1 修复）
+	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, c.opts.withDefaults().ResponseMaxBytes))
+	if rerr != nil {
+		return Message{}, Usage{}, fmt.Errorf("LLM 响应读取失败: %w", rerr)
+	}
 	if resp.StatusCode >= 300 {
 		return Message{}, Usage{}, fmt.Errorf("LLM 返回 %d: %s", resp.StatusCode, truncate(string(raw), 512))
 	}
@@ -234,12 +239,18 @@ func (c *anthropicClient) chatOnce(ctx context.Context, body []byte) (Message, U
 			m.ThinkingBlocks = append(m.ThinkingBlocks, ThinkingBlock{Type: b.Type, Thinking: b.Thinking, Signature: b.Signature, Data: b.Data})
 		}
 	}
-	if len(ar.Content) == 0 {
-		return Message{}, Usage{}, fmt.Errorf("LLM 空回复（stop_reason=%s）", ar.StopReason)
-	}
 	u := Usage{PromptTokens: ar.Usage.InputTokens, CompletionTokens: ar.Usage.OutputTokens,
 		CacheReadTokens: ar.Usage.CacheReadInputTokens, CacheWriteTokens: ar.Usage.CacheCreationInputTokens,
 		ProviderModel: ar.Model}
 	u.TotalTokens = u.PromptTokens + u.CompletionTokens
+	// v8.2.0 E5（三视角审计·工程 B2）：thinking 耗尽预算防护——Content 空+ToolCalls 空+
+	// Thinking 非空时旧实现静默返回空正文，下游把空串当「零结论」空转烧轮次（与实测
+	// 27 次空转事故同构）；对齐 OpenAI 侧 v7.5.2 修复，响亮报错走重试/保守路径。
+	if m.Content == "" && len(m.ToolCalls) == 0 && len(m.ThinkingBlocks) > 0 {
+		return Message{}, u, fmt.Errorf("LLM 空回复（思考耗尽预算：completion=%d tokens 全部用于 thinking，正文为空）——上调 aux_max_tokens 或关闭思考模式", u.CompletionTokens)
+	}
+	if len(ar.Content) == 0 {
+		return Message{}, Usage{}, fmt.Errorf("LLM 空回复（stop_reason=%s）", ar.StopReason)
+	}
 	return m, u, nil
 }

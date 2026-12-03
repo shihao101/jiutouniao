@@ -49,7 +49,7 @@ tags: "小程序,宿主,桥接,跨小程序,隔离,权限api,specB2,b2,s4"
 ## 四、Execution Profile 标注
 
 - production_safe（默认）：全部负对照/只读探测 + Canary 数据；不做宿主遍历/提权尝试；平台 API 调用限频。
-- isolated_lab：可完整演练三态矩阵与跨小程序共享链（自建双测试小程序夹具）。
+- redteam：可完整演练三态矩阵与跨小程序共享链（自建双测试小程序夹具）。
 
 ## 五、产出对接
 

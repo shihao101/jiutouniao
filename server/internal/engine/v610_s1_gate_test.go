@@ -145,7 +145,7 @@ func mustJSON(t *testing.T, v any) string {
 func TestV610ShadowAssetRecordDoesNotAuthorize(t *testing.T) {
 	o := testOrchestratorForCreate(t)
 	p := &store.Project{ID: "P-V610-SH", Name: "影子门", Target: "https://auth.example.com",
-		Authorized: true, StrictScope: true, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", }
+		Authorized: true, StrictScope: true, ROEAcknowledgedAt: "2026-11-22T00:00:00Z"}
 	if err := o.store.SaveProject(p); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestV610ShadowAssetRecordDoesNotAuthorize(t *testing.T) {
 func TestV610AssetScopeLegacyDefaultUnknown(t *testing.T) {
 	o := testOrchestratorForCreate(t)
 	p := &store.Project{ID: "P-V610-LG", Name: "旧数据", Target: "https://auth.example.com",
-		Authorized: true, StrictScope: true, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", }
+		Authorized: true, StrictScope: true, ROEAcknowledgedAt: "2026-11-22T00:00:00Z"}
 	_ = o.store.SaveProject(p)
 	// 模拟旧 JSON：无 scope_status 字段（ZeroValue 即缺省）
 	a := &store.Asset{ProjectID: p.ID, Stage: "s1", Type: "域名", Value: "legacy.example.net"}
@@ -211,7 +211,7 @@ func TestV610HostAllowedRequiresExplicitWildcard(t *testing.T) {
 func TestV610ScopeExtensionApprovalSetsInScope(t *testing.T) {
 	o := testOrchestratorForCreate(t)
 	p := &store.Project{ID: "P-V610-EXT", Name: "扩展批准", Target: "https://auth.example.com",
-		Authorized: true, StrictScope: true, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", }
+		Authorized: true, StrictScope: true, ROEAcknowledgedAt: "2026-11-22T00:00:00Z"}
 	_ = o.store.SaveProject(p)
 	if err := o.ApplyScopeExtension(p.ID, "new.example.net"); err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func TestV610ScopeExtensionApprovalSetsInScope(t *testing.T) {
 func TestV610ShadowGateStrictScopeOff(t *testing.T) {
 	o := testOrchestratorForCreate(t)
 	p := &store.Project{ID: "P-V610-NS", Name: "非严格范围", Target: "https://auth.example.com",
-		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", }
+		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z"}
 	_ = o.store.SaveProject(p)
 	_, _ = o.store.AddAsset(&store.Asset{ProjectID: p.ID, Stage: "s1", Type: "域名",
 		Value: "open.example.org", ScopeStatus: "shadow_pending"})
@@ -272,6 +272,9 @@ func TestV610RecordAssetRequiresEvidenceForInScope(t *testing.T) {
 // TestV610S1ToolDefsFiltered S1 工具面隐藏执行/交互/子代理类工具并追加本地合并器。
 func TestV610S1ToolDefsFiltered(t *testing.T) {
 	o, _ := v48Orchestrator(t)
+	// v8.3.0 A5：stable 默认启用后工具面恒定——本测试验证 trimmed 回退口径仍正确
+	trimmed := "trimmed"
+	o.cfg.Engine.ToolMaskMode = trimmed
 	s1 := o.toolDefsForStage("s1")
 	names := map[string]bool{}
 	for _, d := range s1 {
@@ -300,7 +303,7 @@ func TestV610S1ToolDefsFiltered(t *testing.T) {
 func TestV610S1StageGateBlocksNmapAndHTTPX(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ID: "P-V610-S1A", Name: "S1门", Target: "https://auth.example.com",
-		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", }
+		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z"}
 	_ = st.SaveProject(p)
 	for _, cmd := range []string{
 		"nmap -sV -Pn --top-ports 1000 auth.example.com",
@@ -322,7 +325,7 @@ func TestV610S1StageGateBlocksNmapAndHTTPX(t *testing.T) {
 func TestV610S1StageGateBlocksCurlToProjectTarget(t *testing.T) {
 	o, st := v48Orchestrator(t)
 	p := &store.Project{ID: "P-V610-S1B", Name: "S1目标HTTP", Target: "https://auth.example.com",
-		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", }
+		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z"}
 	_ = st.SaveProject(p)
 	msg := o.governanceGates(p, "s1", "curl -s https://auth.example.com/", "run_command", false)
 	if !strings.Contains(msg, "不连接目标服务") {
@@ -337,7 +340,7 @@ func TestV610S1StageGateBlocksCurlToProjectTarget(t *testing.T) {
 func TestV610S1StageGateAllowsPassiveSources(t *testing.T) {
 	o, _ := v48Orchestrator(t)
 	p := &store.Project{ID: "P-V610-S1C", Name: "S1被动", Target: "https://auth.example.com",
-		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", }
+		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z"}
 	_ = o.store.SaveProject(p)
 	for _, cmd := range []string{
 		"curl -s \"https://crt.sh/?q=auth.example.com&output=json\"",
@@ -356,7 +359,7 @@ func TestV610S1StageGateAllowsPassiveSources(t *testing.T) {
 func TestV610S1GateAcrossCommandChannels(t *testing.T) {
 	o, _ := v48Orchestrator(t)
 	p := &store.Project{ID: "P-V610-S1D", Name: "S1跨通道", Target: "https://auth.example.com",
-		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", }
+		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z"}
 	_ = o.store.SaveProject(p)
 	for _, ch := range []string{"run_command", "run_async", "run_batch", "shell_open", "hexstrike"} {
 		msg := o.governanceGates(p, "s1", "nmap -sV auth.example.com", ch, false)
@@ -372,8 +375,8 @@ func TestV610S1GateAcrossCommandChannels(t *testing.T) {
 func s1ClosureFixture(t *testing.T, o *Orchestrator, targets string, inScope bool, files map[string]string) *store.Project {
 	t.Helper()
 	p := &store.Project{ID: "P-V610-S1CL", Name: "S1收口", Target: targets,
-		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", 
-		 StageStates: map[string]*store.StageState{
+		Authorized: true, StrictScope: false, ROEAcknowledgedAt: "2026-11-22T00:00:00Z",
+		StageStates: map[string]*store.StageState{
 			"s1": {Status: "running"},
 		}}
 	_ = o.store.SaveProject(p)
@@ -392,10 +395,10 @@ func s1ClosureFixture(t *testing.T, o *Orchestrator, targets string, inScope boo
 }
 
 var s1FourPackFixture = map[string]string{
-	"deliverables/s1-资产台账.md":         "# S1 资产台账\n\n| # | 目标 | scope_status |\n|---|---|---|\n| 1 | a.test | in_scope |\n",
-	"deliverables/s1-范围边界表.md":        "# S1 范围边界表\n\n| 资产 | 状态 |\n|---|---|\n| a.test | in_scope（授权清单） |\n",
-	"deliverables/s1-架构草图V0.md":       "# 架构草图 V0\n\n信任边界：无。\n",
-	"deliverables/s1-影子资产线索清单.md":     "# 影子资产线索\n\n无候选（未核实）。\n",
+	"deliverables/s1-资产台账.md":     "# S1 资产台账\n\n| # | 目标 | scope_status | behavior_class |\n|---|---|---|---|\n| 1 | a.test | in_scope | behavior_class: 普通（首触无挑战无限速） |\n",
+	"deliverables/s1-范围边界表.md":    "# S1 范围边界表\n\n| 资产 | 状态 |\n|---|---|\n| a.test | in_scope（授权清单） |\n",
+	"deliverables/s1-架构草图V0.md":   "# 架构草图 V0\n\n信任边界：无。\n",
+	"deliverables/s1-影子资产线索清单.md": "# 影子资产线索\n\n无候选（未核实）。\n",
 }
 
 func TestV610S1ClosureRequiresFourDeliverables(t *testing.T) {
@@ -414,7 +417,7 @@ func TestV610S1ClosureRequiresFourDeliverables(t *testing.T) {
 		t.Fatalf("缺范围表应返回固定文案: %v", issues)
 	}
 	// 四件套齐全 → 无 issues
-_, _ = o.exec.WriteFile(p.ID, "deliverables/s1-范围边界表.md", s1FourPackFixture["deliverables/s1-范围边界表.md"])
+	_, _ = o.exec.WriteFile(p.ID, "deliverables/s1-范围边界表.md", s1FourPackFixture["deliverables/s1-范围边界表.md"])
 	if issues := o.s1ClosureIssues(p); len(issues) != 0 {
 		t.Fatalf("四件套齐全+逐目标归宿应通过: %v", issues)
 	}
@@ -483,8 +486,8 @@ func TestV610S1TargetReconExactMatchNotSubstring(t *testing.T) {
 func TestV610S1TargetReconIgnoresBlankLines(t *testing.T) {
 	o, _ := v48Orchestrator(t)
 	p := &store.Project{ID: "P-V610-S1BL", Name: "空行", Target: "a.test\n\n\nb.test\n\n",
-		Authorized: true, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", 
-		 StageStates: map[string]*store.StageState{"s1": {Status: "running"}}}
+		Authorized: true, ROEAcknowledgedAt: "2026-11-22T00:00:00Z",
+		StageStates: map[string]*store.StageState{"s1": {Status: "running"}}}
 	_ = o.store.SaveProject(p)
 	if got := len(splitProjectTargets(p)); got != 2 {
 		t.Fatalf("空行不应计数: got %d", got)
@@ -504,8 +507,8 @@ func TestV610S1TargetReconIgnoresBlankLines(t *testing.T) {
 func TestV610DeterministicGateRunsForS1(t *testing.T) {
 	o, _ := v48Orchestrator(t)
 	p := &store.Project{ID: "P-V610-S1DG", Name: "确定性门", Target: "a.test",
-		Authorized: true, ROEAcknowledgedAt: "2026-11-22T00:00:00Z", 
-		 StageStates: map[string]*store.StageState{"s1": {Status: "running"}}}
+		Authorized: true, ROEAcknowledgedAt: "2026-11-22T00:00:00Z",
+		StageStates: map[string]*store.StageState{"s1": {Status: "running"}}}
 	_ = o.store.SaveProject(p)
 	issues := o.deterministicGate(p, "s1")
 	if len(issues) == 0 {
@@ -519,10 +522,10 @@ func TestV610DeterministicGateRunsForS1(t *testing.T) {
 func TestV610S1BudgetAdaptive(t *testing.T) {
 	// ⑤：S1 加入多目标自适应名单——base+(N-1)*perTarget，封顶 3×base
 	cases := []struct {
-		name           string
-		stage          string
-		base, tgt, pt  int
-		want           int
+		name          string
+		stage         string
+		base, tgt, pt int
+		want          int
 	}{
 		{"单目标不变", "s1", 10, 1, 10, 10},
 		{"多目标线性", "s1", 10, 3, 10, 30},
@@ -563,7 +566,9 @@ func TestV610ROEAckAffirmativePersists(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan string, 1)
-	go func() { done <- o.dispatch(ctx, p, "s1", llm.ToolCall{Name: "request_user_input", Arguments: mustJSON(t, map[string]any{"purpose": "roe_ack", "question": "四要素复述"})}) }()
+	go func() {
+		done <- o.dispatch(ctx, p, "s1", llm.ToolCall{Name: "request_user_input", Arguments: mustJSON(t, map[string]any{"purpose": "roe_ack", "question": "四要素复述"})})
+	}()
 	// 等待 ask 记录出现后回答 yes
 	deadline := time.Now().Add(3 * time.Second)
 	var askID string
@@ -598,7 +603,9 @@ func TestV610ROEAckNegativeDoesNotPersist(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan string, 1)
-	go func() { done <- o.dispatch(ctx, p, "s1", llm.ToolCall{Name: "request_user_input", Arguments: mustJSON(t, map[string]any{"purpose": "roe_ack", "question": "四要素复述"})}) }()
+	go func() {
+		done <- o.dispatch(ctx, p, "s1", llm.ToolCall{Name: "request_user_input", Arguments: mustJSON(t, map[string]any{"purpose": "roe_ack", "question": "四要素复述"})})
+	}()
 	deadline := time.Now().Add(3 * time.Second)
 	var askID string
 	for time.Now().Before(deadline) {
@@ -688,14 +695,14 @@ func TestV610ROERateLimitCountsConnections(t *testing.T) {
 	if msg := e.Check("s2", "cmd1", now); msg != "" {
 		t.Fatalf("第 1 次应放行: %q", msg)
 	}
-	if msg := e.Check("s2", "cmd2", now.Add(100 * time.Millisecond)); msg != "" {
+	if msg := e.Check("s2", "cmd2", now.Add(100*time.Millisecond)); msg != "" {
 		t.Fatalf("第 2 次应放行（max=2）: %q", msg)
 	}
-	if msg := e.Check("s2", "cmd3", now.Add(200 * time.Millisecond)); !strings.Contains(msg, "连接预算") {
+	if msg := e.Check("s2", "cmd3", now.Add(200*time.Millisecond)); !strings.Contains(msg, "连接预算") {
 		t.Fatalf("第 3 次应超预算拦截: %q", msg)
 	}
 	// 1 秒滑窗过后恢复
-	if msg := e.Check("s2", "cmd4", now.Add(1100 * time.Millisecond)); msg != "" {
+	if msg := e.Check("s2", "cmd4", now.Add(1100*time.Millisecond)); msg != "" {
 		t.Fatalf("滑窗过后应放行: %q", msg)
 	}
 }
@@ -705,10 +712,10 @@ func TestV610ROECooldownFullSilence(t *testing.T) {
 	e := NewROERuntimeEnforcer(rp)
 	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
 	e.NoteCooldown(now)
-	if msg := e.Check("s2", "cmd", now.Add(1 * time.Minute)); !strings.Contains(msg, "冷却协议") {
+	if msg := e.Check("s2", "cmd", now.Add(1*time.Minute)); !strings.Contains(msg, "冷却协议") {
 		t.Fatalf("full-silence 冷却期应拦截: %q", msg)
 	}
-	if msg := e.Check("s2", "cmd", now.Add(6 * time.Minute)); strings.Contains(msg, "冷却协议") {
+	if msg := e.Check("s2", "cmd", now.Add(6*time.Minute)); strings.Contains(msg, "冷却协议") {
 		t.Fatalf("冷却结束后应放行: %q", msg)
 	}
 }

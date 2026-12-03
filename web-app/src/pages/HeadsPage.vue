@@ -1,5 +1,6 @@
 <template>
   <div class="page">
+      <div class="pagehead"><h2>专家头</h2><span class="sub">阶段/专项/主控提示词 · 点击查看</span></div>
     <div class="grid2">
       <div v-for="h in heads" :key="h.id" class="card skill" @click="session.showModal('提示词 · ' + h.id + ' · ' + h.name, h.body)">
         <b class="mono">{{ h.id }}</b> · {{ h.name }}

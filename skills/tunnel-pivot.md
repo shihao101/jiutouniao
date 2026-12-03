@@ -37,6 +37,6 @@ tags: tunnel,隧道,frp,chisel,pivot,s6
 
 ## Execution Profile 标注（v5.3.2）
 
-- **Lab Only 动作**：frp/nps/chisel/ssh -D-L-R 等隧道建立与端口转发驻留（生产档禁止一切隧道驻留）——仅 isolated_lab（可快照回滚的隔离靶场，项目显式声明）可执行；production_safe 下引擎逐动作强制禁止（v5.3.1 governanceGates 全通道确定性拦截并留证），不要尝试绕行。
+- **Red Team Only 动作**：frp/nps/chisel/ssh -D-L-R 等隧道建立与端口转发驻留（生产档禁止一切隧道驻留）——仅 redteam（可快照回滚的隔离靶场，项目显式声明）可执行；production_safe 下引擎逐动作强制禁止（v5.3.1 governanceGates 全通道确定性拦截并留证），不要尝试绕行。
 - **production_safe 口径**：只做存在性证明（无害回显/随机标记/受控 OOB/量级与哈希证明），可达性证明即止。
 - **工件处置两档分流**：生产=四元组（路径/指纹/建议清理命令/验证命令）登记移交《需人工清理清单》；实验室=快照恢复/环境重置回收（恢复成功须只读验证）。两档均不执行目标侧删除/还原。

@@ -1,15 +1,16 @@
 <template>
   <div class="login-wrap">
     <div class="login-card">
-      <h2 style="text-align:center;margin-bottom:4px">九头鸟（鬼車）</h2>
+      <div class="pagehead"><h2>登录</h2><span class="sub">渗透测试智能体 · 仅限书面授权使用</span></div>
+        <h2 style="text-align:center;margin-bottom:4px">九头鸟（鬼車）</h2>
       <p style="text-align:center;color:var(--muted);font-size:12px;margin-bottom:16px">渗透测试智能体 · 仅限书面授权使用</p>
-      <label class="fld">账号</label>
-      <input v-model="user" placeholder="请输入账号" autocomplete="username" @keyup.enter="login">
-      <label class="fld">密码</label>
-      <input v-model="pass" type="password" @keyup.enter="login">
-      <label class="fld">验证码</label>
+      <label class="fld" for="login-user">账号</label>
+      <input id="login-user" v-model="user" placeholder="请输入账号" autocomplete="username" @keyup.enter="login">
+      <label class="fld" for="login-pass">密码</label>
+      <input id="login-pass" v-model="pass" type="password" @keyup.enter="login">
+      <label class="fld" for="login-captcha">验证码</label>
       <div style="display:flex;gap:8px;align-items:center">
-        <input v-model="captcha" style="flex:1" @keyup.enter="login">
+        <input id="login-captcha" v-model="captcha" style="flex:1" @keyup.enter="login">
         <img v-if="captchaSvg" :src="captchaSvg" style="height:36px;border-radius:6px;cursor:pointer" title="点击刷新" @click="loadCaptcha">
       </div>
       <p v-if="err" style="color:var(--red);font-size:12px;margin-top:8px">{{ err }}</p>

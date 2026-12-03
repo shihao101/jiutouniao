@@ -111,7 +111,7 @@ func TestSpecClosureIssues_B1B2Contracts(t *testing.T) {
 }
 
 // TestSpecClosureGateInDeterministicGate v6.6.0 SP-②：deterministicGate(specX) 走同一门
-//（反思 PASS/三振降级/auto_close 三路径共用）。
+// （反思 PASS/三振降级/auto_close 三路径共用）。
 func TestSpecClosureGateInDeterministicGate(t *testing.T) {
 	o, st := newSpecGateFixture(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-23T00:00:00Z", ID: "P-SP2-E", Name: "小程序",
@@ -130,7 +130,7 @@ func TestSpecClosureGateInDeterministicGate(t *testing.T) {
 }
 
 // TestSpecStageInReflectPassGateList v6.6.0 SP-②：反思 PASS 无条件硬校验名单含三专项
-//（源码级断言——名单表达式含 isSpecStage；v6.7.0 S6-① 名单扩含 s6，断言同步）。
+// （源码级断言——名单表达式含 isSpecStage；v6.7.0 S6-① 名单扩含 s6，断言同步）。
 func TestSpecStageInReflectPassGateList(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "server/internal/engine/orchestrator.go"))
 	if err != nil {

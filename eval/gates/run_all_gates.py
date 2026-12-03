@@ -7,7 +7,8 @@
 import os, sys, subprocess, glob
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-GATES = ["claim_evidence_gate.py", "async_marker_gate.py", "reconcile_gate.py", "coverage_gate.py"]
+GATES = ["claim_evidence_gate.py", "async_marker_gate.py", "reconcile_gate.py", "coverage_gate.py", "identity_matrix_gate.py"]
+FP_GATES = ["false_positive_gate.py"]  # v9.0.0 误报回归集：专项门（历史登记夹具为 v4.6 简形态，不入全局；只跑专项误报夹具）
 
 def run_gate(gate, proj):
     r = subprocess.run([sys.executable, os.path.join(HERE, gate), proj],
@@ -58,9 +59,26 @@ def selftest():
     print(f"\n夹具回归: {total_ok}/{total}")
     return total_ok == total
 
+def fp_selftest():
+    """v9.0.0 误报回归集专项自测：case15 必须拦截、clean-fp 必须零误伤。"""
+    total_ok, total = 0, 0
+    for fx, expect_flag in (("case15-tool-alert-fp", True), ("clean-fp-refuted", False)):
+        proj = os.path.join(HERE, "fixtures_fp", fx)
+        flagged = any(run_gate(g, proj) for g in FP_GATES)
+        total += 1
+        if flagged == expect_flag:
+            total_ok += 1
+            print(f"PASS {fx}（{'拦截' if expect_flag else '零误伤'}）")
+        else:
+            print(f"FAIL {fx}：期望{'拦截' if expect_flag else '零误伤'}，实得{'有报' if flagged else '无报'}")
+    print(f"\n误报回归集: {total_ok}/{total}")
+    return total_ok == total
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
         sys.exit(0 if selftest() else 1)
+    if len(sys.argv) > 1 and sys.argv[1] == "--fptest":
+        sys.exit(0 if fp_selftest() else 1)
     ok = True
     for proj in sys.argv[1:]:
         print(f"== {proj} ==")

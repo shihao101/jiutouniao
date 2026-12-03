@@ -35,6 +35,21 @@ func (c *ChatSessions) loadFromStore(key string) []llm.Message {
 	return nil
 }
 
+// saveTurnHistory v8.2.0 E4（三视角审计·工程 chat）：对话轮历史持久化——整体持锁内
+// 「重载最新历史 + 追加本轮 + 截断 + 落库」，原「锁内读快照→锁外整轮 LLM→整体回写」
+// 的跨临界区读改写在并发消息下互相覆盖丢历史。
+func (c *ChatSessions) saveTurnHistory(key, userMsg, final string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	latest := append([]llm.Message{}, c.loadFromStore(key)...)
+	turn := []llm.Message{{Role: "user", Content: userMsg}, {Role: "assistant", Content: final}}
+	h := append(latest, turn...)
+	if len(h) > chatHistoryCap {
+		h = h[len(h)-chatHistoryCap:]
+	}
+	c.saveToStore(key, h)
+}
+
 func (c *ChatSessions) saveToStore(key string, msgs []llm.Message) {
 	if raw, err := json.Marshal(msgs); err == nil {
 		_ = c.orch.store.SaveChat(key, raw)
@@ -214,7 +229,7 @@ func (c *ChatSessions) Turn(projectID, userMsg string) (string, error) {
 		for _, tc := range resp.ToolCalls {
 			didToolWork = true
 			result := orch.dispatchChat(projectID, tc)
-			msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: tc.ID, Content: result})
+			msgs = append(msgs, llm.Message{Role: "tool", ToolCallID: tc.ID, Content: orch.wrapResult(tc.Name, result)})
 		}
 		continue
 	}
@@ -247,14 +262,9 @@ func (c *ChatSessions) Turn(projectID, userMsg string) (string, error) {
 		c.mu.Unlock()
 	}
 
-	// 落历史（持久化）
-	c.mu.Lock()
-	h := append(hist, llm.Message{Role: "user", Content: userMsg}, llm.Message{Role: "assistant", Content: final})
-	if len(h) > chatHistoryCap {
-		h = h[len(h)-chatHistoryCap:]
-	}
-	c.saveToStore(key, h)
-	c.mu.Unlock()
+	// 落历史（持久化）——v8.2.0 E4（三视角审计·工程 chat）：读改写整体持锁改由
+	// saveTurnHistory 承担（保存时重载最新历史再追加本轮，并发消息不再互相覆盖）
+	c.saveTurnHistory(key, userMsg, final)
 
 	// 对话轮写入执行流（统一时间线：前端单一流数据源；用户消息已在开工时先落，此处补助手回复）
 	if projectID != "" {

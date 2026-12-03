@@ -26,7 +26,7 @@ ROUTER = os.path.join(SKILLS_DIR, "00-router.md")
 OUT = os.path.join(SKILLS_DIR, "manifest.json")
 VERSION = "5.8.0"
 
-STAGE_RE = re.compile(r"^(s[1-8]|specA|specB1|specB2)$")
+STAGE_RE = re.compile(r"^(s[1-8]|specA|specB1|specB2|specW)$")  # v8.3.0：specW 第四专项
 
 # v6.6.0（SP-④）：短标签映射——frontmatter 中的 a/b1/b2 归一化为 specA/specB1/specB2。
 # 此前短标签不匹配 STAGE_RE 被静默丢弃，7 个专项相关技能 stage_fit 落成 s4 或空，
@@ -40,6 +40,7 @@ CURATED = {
     "00-router": {"aliases": ["路由", "技能索引", "总索引"], "handoff_to": ["project-warmup", "scan-tiering"]},
     "sqli-deep": {"aliases": ["sql注入", "盲注", "堆叠注入"], "handoff_to": ["evidence-standard"]},
     "authz-diff": {"aliases": ["越权", "未授权", "水平越权", "idor"], "handoff_to": ["evidence-standard"]},
+    "whitebox-sink-hunting": {"aliases": ["sink 清单", "危险函数定位", "污点分析", "白盒审计"], "handoff_to": ["capability-primitive-search", "chain-planning"]},  # v8.3.0 specW
     "api-idor": {"aliases": ["idor", "越权对象"], "depends_on": ["authz-diff"], "handoff_to": ["evidence-standard"]},
     "api-field-exposure": {"aliases": ["过度暴露", "字段泄露", "api3", "多吐字段"], "depends_on": ["authz-diff"], "handoff_to": ["evidence-standard"]},
     "session-lifecycle": {"aliases": ["会话吊销", "登出", "token生命周期", "refresh", "改密踢会话"], "depends_on": ["session-state-chain", "jwt-crypto"], "handoff_to": ["evidence-standard"]},
@@ -189,6 +190,16 @@ def main():
             entry["handoff_to"] = cur["handoff_to"]
         if stage_fit:
             entry["stage_fit"] = stage_fit
+        # v9.5.0（方案 V1.0 §9.3 Skill Manifest 最低字段）：content_digest=正文规范化
+        # SHA-256 前 12 位——技能内容漂移检测（引擎 loadManifest 消费校验）。
+        import hashlib as _hashlib
+        entry["content_digest"] = _hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
+        # v9.9.0（方案 V1.1 §8.2 R07）：机器可读 schema 字段
+        entry["inputs_schema"] = {"type": "object", "properties": {"target": {"type": "string"}, "identity": {"type": "string"}}, "required": ["target"]}
+        entry["outputs_schema"] = {"type": "object", "properties": {"findings": {"type": "array"}, "coverage": {"type": "array"}, "evidence": {"type": "array"}}, "required": []}
+        entry["risk_profile"] = "production_safe" if not lab_only else "lab_only"
+        entry["timeout_budget"] = 300
+        entry["version"] = "1"
         entry["execution_profile_default"] = "production_safe"
         if lab_only:
             entry["lab_only"] = True

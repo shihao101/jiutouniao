@@ -149,10 +149,11 @@ func TestV690S8HappyPathClosure(t *testing.T) {
 
 // TestV690S8DispatchE2E 第七轮核对：s8 全 dispatch 链路（含反思门的真实链路——既有测试
 // 均经三振路径或直调 deterministicGate，反思门在场的组合未验证）。复用 v680 E2E 驱动
-//（passThroughClient 反思 stub）：
-//  E1 无任何 report.md → 契约守卫在真实链路前置拦截；
-//  E2 错位写入（仅 deliverables/）且缺《覆盖边界》→ 归位后内容门在真实链路拦截（含反思在场）；
-//  E3 全要素齐备（证据在场/映射/target 呈现）→ 含反思门放行收口。
+// （passThroughClient 反思 stub）：
+//
+//	E1 无任何 report.md → 契约守卫在真实链路前置拦截；
+//	E2 错位写入（仅 deliverables/）且缺《覆盖边界》→ 归位后内容门在真实链路拦截（含反思在场）；
+//	E3 全要素齐备（证据在场/映射/target 呈现）→ 含反思门放行收口。
 func TestV690S8DispatchE2E(t *testing.T) {
 	o, st, _ := v680E2EOrch(t)
 	o.llm = passThroughClient{}
@@ -364,7 +365,7 @@ func TestV690S8FindingTargetRef(t *testing.T) {
 	o, _, _ := v690S8Orch(t)
 	p := &store.Project{ROEAcknowledgedAt: "2026-11-22T00:00:00Z", ID: "P-S8TR", Target: "a.example.com\nb.example.com"}
 	_ = o.store.SaveProject(p)
-	got := v690call(t, o, p, "s4", "record_finding", `{"title":"越权遍历订单","severity":"高","confidence":"确证","detail":"双账号矩阵实测","target_ref":"a.example.com"}`)
+	got := v690call(t, o, p, "s4", "record_finding", `{"title":"越权遍历订单","severity":"高","confidence":"确证","detail":"双账号矩阵实测","target_ref":"a.example.com","poc":[{"request":"GET /api/order/2 HTTP/1.1\r\nHost: a.example.com\r\n","response":"HTTP/1.1 200 OK\r\n{\"owner\":\"b\"}"}],"refutations":[{"assumption":"对象默认公开导致的误判","ruled_out":"未认证请求同端点返回 401"}]}`)
 	if !strings.Contains(got, "已登记漏洞") {
 		t.Fatalf("带 target_ref 登记应成功: %s", got)
 	}

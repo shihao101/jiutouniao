@@ -59,7 +59,7 @@ func FuzzParse(f *testing.F) {
 
 ## Execution Profile 标注（v5.3.2）
 
-Go native fuzz 仅限 isolated_lab 自建环境（编译+高吞吐属 Lab Only）；production_safe 禁止对生产目标提交 fuzz 批次；语料与 testdata 崩溃样本不出工作区。
+Go native fuzz 仅限 redteam 自建环境（编译+高吞吐属 Red Team Only）；production_safe 禁止对生产目标提交 fuzz 批次；语料与 testdata 崩溃样本不出工作区。
 
 ## 关联技能
 
