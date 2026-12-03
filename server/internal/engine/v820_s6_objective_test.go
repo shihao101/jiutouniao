@@ -2,6 +2,7 @@ package engine
 
 import (
 	"testing"
+	"time"
 
 	"jiutouniao/internal/config"
 	"jiutouniao/internal/events"
@@ -48,6 +49,14 @@ func TestV820S6ObjectiveTruncationVisible(t *testing.T) {
 	if objLen < 1900 || objLen > 2001 {
 		t.Fatalf("objective 上限应提至 2000（truncate 带省略号容差），实际 %d", objLen)
 	}
+	// 收尾：终止在途子代理并等待其退出——否则 goroutine 可能在 t.TempDir 清理时仍在写盘
+	// （CI 慢环境实测 "TempDir RemoveAll cleanup: directory not empty"；本地快所以掩盖）。
+	o.finishRun(p.ID)
+	deadline := time.Now().Add(3 * time.Second)
+	for o.runningSubAgents(p.ID) > 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond) // 宽限：让 goroutine 完成最后一次写盘后退出
 }
 
 func contains(s, sub string) bool { return len(s) >= len(sub) && (s == sub || indexOf(s, sub) >= 0) }

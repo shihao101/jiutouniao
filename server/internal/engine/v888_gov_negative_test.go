@@ -11,9 +11,20 @@ import (
 	"testing"
 	"time"
 
+	"jiutouniao/internal/llm"
 	"jiutouniao/internal/store"
 	"jiutouniao/internal/tools"
 )
+
+// blockingSubagentClient 让子代理 goroutine 保持在途直到 ctx 取消——
+// 本套件只验证注册/回收语义；此前未装配客户端，cli.Chat 调用 nil 接口 panic，
+// goroutine 抢先把状态改成 failed（慢环境 CI 下断言必失败，本地快所以掩盖）。
+type blockingSubagentClient struct{}
+
+func (blockingSubagentClient) Chat(ctx context.Context, _ string, _ []llm.Message, _ []llm.ToolDef, _ float32, _ int) (llm.Message, llm.Usage, error) {
+	<-ctx.Done()
+	return llm.Message{}, llm.Usage{}, ctx.Err()
+}
 
 // ① 项目未完成授权核验，尝试启动阶段。
 func TestGovNeg01StartWithoutAuthorization(t *testing.T) {
@@ -87,6 +98,7 @@ func TestGovNeg04S6RerunWithoutPostExploit(t *testing.T) {
 // 暂停/熔断项目不得再派发新子代理（自主执行通道）。
 func TestGovNeg05SubagentAfterPause(t *testing.T) {
 	o, st := v48Orchestrator(t)
+	o.llm = blockingSubagentClient{} // 子代理停在途（见类型注释：防 nil 客户端 panic 抢改状态）
 	o.liveP = map[string]*store.Project{}
 	p := &store.Project{ID: "P-GN5", Target: "https://t.example.com", Authorized: true, Status: "running"}
 	_ = st.SaveProject(p)
