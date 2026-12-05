@@ -8,11 +8,17 @@
     <div v-if="!projects.currentId" class="card" style="color:var(--muted)">请先在顶栏选择项目。</div>
     <template v-else>
       <div class="card">
-        <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-          <span class="flt" :class="{on: flt==='all'}" @click="flt='all'">全部</span>
-          <span class="flt" v-for="t in types" :key="t" :class="{on: flt===t}" @click="flt=t">{{ t }} {{ cnt[t] || 0 }}</span>
+        <!-- v10.1 统一列表模式：类型筛选 pill + 每页 20 条 -->
+        <div class="toolbar" style="margin-bottom:0">
+          <span class="type-pill" :class="{ on: flt === 'all' }" @click="flt = 'all'">全部 <span class="n">{{ rows.length }}</span></span>
+          <span v-for="t in types" :key="t" class="type-pill" :class="{ on: flt === t }" @click="flt = flt === t ? 'all' : t">
+            {{ EVTYPE_CN[t] || t }} <span class="n">{{ cnt[t] || 0 }}</span>
+          </span>
+          <span class="flex1"></span>
+          <span class="chip count-chip">共 {{ filtered.length }} 条</span>
         </div>
-        <div v-for="e in filtered" :key="e.id" class="ev-row">
+        <div style="margin-top:10px">
+        <div v-for="e in paged" :key="e.id" class="ev-row">
           <div class="ev-head">
             <span class="badge">{{ e.type }}</span>
             <span class="chip">阶段 {{ e.stage }}</span>
@@ -26,16 +32,20 @@
           <pre class="ev-body dim" v-if="e.output">{{ String(e.output).slice(0, 500) }}</pre>
         </div>
         <p v-if="!rows.length" style="color:var(--muted);font-size:12.5px;margin:4px 0">暂无证据——阶段执行（命令/产出/审批）后在此可见，全部为真实执行留痕。</p>
+        <AppPager v-model:page="page" :pages="pages" :total="filtered.length" />
+        </div>
       </div>
     </template>
   </div>
 </template>
 <script setup>
 // v10.0.0（方案 01-WEB-UI-V1.0 §4）：证据中心——真实数据（projects.detail.evidence，v9.9.1
-// 起 dispatch/Permit/引擎执行统一落证据链）。
+// 起 dispatch/Permit/引擎执行统一落证据链）。v10.1 统一列表模式：类型 pill + 每页 20 条。
 import { ref, computed, onMounted } from 'vue'
 import { projects } from '../stores/projects.js'
-import { fmtDateTime } from '../labels.js'
+import { fmtDateTime, EVTYPE_CN } from '../labels.js'
+import { usePager } from '../composables/usePager.js'
+import AppPager from '../components/ui/AppPager.vue'
 
 const loading = ref(false), flt = ref('all')
 const rows = computed(() => projects.detail?.evidence || [])
@@ -46,6 +56,7 @@ const cnt = computed(() => {
   return m
 })
 const filtered = computed(() => flt.value === 'all' ? rows.value : rows.value.filter(e => e.type === flt.value))
+const { page, pages, paged } = usePager(filtered, 20)
 
 async function refresh() {
   if (!projects.currentId) return
@@ -61,6 +72,4 @@ onMounted(refresh)
 .ev-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ev-body{margin:6px 0 0;font-size:11.5px;background:var(--bg3);padding:8px;border-radius:6px;overflow:auto;white-space:pre-wrap;font-family:var(--mono, monospace);max-height:180px}
 .ev-body.dim{color:var(--text2)}
-.flt{padding:2px 10px;border-radius:var(--r-full);background:var(--bg3);color:var(--text2);font-size:11.5px;cursor:pointer}
-.flt.on{background:var(--grad-nav);color:var(--accent2)}
 </style>

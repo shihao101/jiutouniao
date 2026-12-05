@@ -1,10 +1,23 @@
 // 统一 API 封装：Bearer 令牌、401 自动跳登录、错误抛出
 import { session } from './stores/session.js'
 
-export async function api(path, method = 'GET', body) {
+// v10.0.1（P1-05）：请求级超时（AbortController 30s）——挂死接口不再无限等待
+// v10.0.2（UI-03）：opts 支持 signal（项目切换取消旧请求）
+export async function api(path, method = 'GET', body, opts = {}) {
   const opt = { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.token } }
   if (body) opt.body = JSON.stringify(body)
-  const r = await fetch(path, opt)
+  if (opts && opts.signal) opt.signal = opts.signal
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 30000)
+  opt.signal = ctrl.signal
+  let r
+  try {
+    r = await fetch(path, opt)
+  } catch (e) {
+    throw new Error('网络请求失败（超时或断连）')
+  } finally {
+    clearTimeout(timer)
+  }
   if (r.status === 401) {
     session.logout()
     throw new Error('未登录或会话过期')
@@ -13,6 +26,7 @@ export async function api(path, method = 'GET', body) {
   // 网关/代理回 HTML 错误页时，裸 r.json() 会把 SyntaxError 原文（Unexpected non-whitespace
   // character after JSON at position 4）直接抛给用户，看不出根因（实证：v5.4.0 新增路由打到
   // 半升级部署的老服务端）。改为先 text 后 parse，失败抛含状态码与响应片段的友好提示。
+  if (opts && opts.raw) return r // v10.0.2：raw 口径返回完整 Response（headers 语义）
   const text = await r.text()
   let j
   try {

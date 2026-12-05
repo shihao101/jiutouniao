@@ -59,12 +59,19 @@ EXCLUDE_FILES = {
 # 任意级仅保留 "__pycache__"（字节码缓存，任何层级都不该入包）。
 EXCLUDE_ROOT_DIRS = {"projects", ".git", "backup-before-wipe", "dist", "docs", "web", "jtn-private", ".superpowers",
                      ".zcode", ".jiutouniao", "wheelhouse-tmp",
-                     "results"}  # v3.6.0：eval/results 为运行产物（含项目 ID，命中敏感模式），不入包
+                     "results",  # v3.6.0：eval/results 为运行产物（含项目 ID，命中敏感模式），不入包
+                     "test-results",  # v10.1.0：UI 测试运行产物（含内网 IP/项目编号，泄漏扫描实证）
+                     "test-env", "test-projects", "test-projects-flow", "test-projects-kill", "test-projects-llm",
+                     }  # v10.1.0：本地测试环境/测试项目数据（含 auth_token/口令/项目 ID），不入包
 EXCLUDE_ANY_DIRS = {"__pycache__"}
 # v4.4.3 纯净开源部署包口径：评测靶场（故意脆弱应用 + 预期漏洞清单）不入包，
 # 仅保留 eval/README.md 占位说明——Dockerfile 的 COPY eval/ 仍可正常构建。
 EXCLUDE_PATHS = ("eval/target/", "eval/expected.json", "web-app/dist/",
-                 "eval/results/")  # v5.3.3 修复：v3.6.0 的 "results" 根目录名排除只匹配根级，eval/results（运行产物，含项目 ID）实际漏入包——按前缀排除
+                 "test-config.json", "test-config-flow.json", "test-config-kill.json", "test-config-llmgw.json",  # v10.1.0：测试配置含测试口令/令牌
+
+                 "eval/results/",  # v5.3.3 修复：v3.6.0 的 "results" 根目录名排除只匹配根级，eval/results（运行产物，含项目 ID）实际漏入包——按前缀排除
+                 "web-app/node_modules/")  # v10.0.2（瘦身）：npm 依赖不出部署包——febuilder 自带
+                 # 联网安装回退（npm ci 重试 + npmmirror），本地仓库保留 node_modules 供日常构建；-142MB
 
 EXCLUDE_SUFFIX = (".log", ".zip", ".tar.gz", ".db")
 EXCLUDE_PREFIX = ("backup",)
@@ -108,6 +115,14 @@ def excluded(rel: str) -> bool:
     base = parts[-1]
     if base in EXCLUDE_FILES or base.startswith(EXCLUDE_PREFIX):
         return True
+    # v10.0.2（整洁度）：测试文件不出部署包——测试随源码仓库交付（255 文件/962 用例
+    # 全量保留在仓库树并受 CI 执行），部署工件只携带生产构建所需内容。
+    if base.endswith("_test.go"):
+        return True
+    # v10.0.2 复验修复：tools-extra/ 下的 pinned 模板快照（nuclei-templates tar.gz）
+    # 是 Dockerfile COPY 构建必需——豁免 .tar.gz 后缀排除（否则包内 docker build 必失败）。
+    if rel.startswith("tools-extra/") and base.endswith(".tar.gz"):
+        return False
     return any(base.endswith(s) for s in EXCLUDE_SUFFIX)
 
 
@@ -141,7 +156,9 @@ def verify_package_integrity(out: str) -> None:
         ("skills 剧本 ≥100", sum(1 for x in names if x.startswith("jiutouniao/skills/") and x.endswith(".md")) >= 100),
         ("eval/gates/coverage_gate.py 存在", has("eval/gates/coverage_gate.py")),
         ("web-app/package-lock.json 存在", has("web-app/package-lock.json")),
-        ("web-app/node_modules/vite/dist/node/cli.js 存在（febuilder 依赖）", has("web-app/node_modules/vite/dist/node/cli.js")),
+        # v10.0.2（瘦身）：node_modules 不入包——febuilder 回退 npm ci（Makefile pack: web / Dockerfile 回退链）
+        ("web-app/package-lock.json 存在（npm ci 前提）", has("web-app/package-lock.json")),
+        ("Dockerfile febuilder 含 npm ci 回退", "npm ci" in open(os.path.join(ROOT, "Dockerfile"), encoding="utf-8").read()),
         ("config.example.json 存在", has("config.example.json")),
         ("docker-compose.yml 存在", has("docker-compose.yml")),
         ("禁入: config.json", not has("config.json")),

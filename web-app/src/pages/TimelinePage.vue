@@ -1,6 +1,13 @@
 <template>
   <div class="page">
       <div class="pagehead"><h2>时间线</h2><span class="sub">按阶段分组 · 事件类型着色</span></div>
+    <!-- v10.1：事件类型四色图例（与行着色同一口径） -->
+    <div class="tl-legend">
+      <span class="lg"><span class="sw" style="background:var(--red)"></span>发现/漏洞</span>
+      <span class="lg"><span class="sw" style="background:var(--gold)"></span>审批/许可</span>
+      <span class="lg"><span class="sw" style="background:var(--state-info)"></span>门/拦截/对账</span>
+      <span class="lg"><span class="sw" style="background:var(--muted)"></span>普通事件</span>
+    </div>
     <div v-if="!projects.current" class="empty">选择项目后显示时间线</div>
     <template v-else-if="!projects.detail">
       <div class="skeleton" style="height:32px;margin:10px 0 6px"></div>
@@ -65,7 +72,10 @@ const grouped = computed(() => {
 </script>
 
 <style scoped>
-/* v8.4.0 T8：时间线分组与事件着色 */
+/* v8.4.0 T8：时间线分组与事件着色；v10.1 图例 */
+.tl-legend{display:flex;gap:14px;margin-bottom:4px;flex-wrap:wrap}
+.tl-legend .lg{display:flex;align-items:center;gap:6px;font-size:var(--fs-xs);color:var(--text2)}
+.tl-legend .sw{width:8px;height:8px;border-radius:50%}
 .stage-h{display:flex;align-items:center;gap:9px;padding:9px 12px;margin:10px 0 4px;
   background:var(--bg3);border-radius:6px;font-size:12.5px;font-weight:600}
 html[data-theme='light'] .stage-h{background:var(--bg3)}

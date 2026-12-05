@@ -47,6 +47,59 @@ func (r *DomainRepository) ListAuditEvents(projectID string) ([]*store.AuditEven
 	return r.st.ListAuditEvents(projectID)
 }
 
+// ---------- v10.0.1（P1-03）：全领域对象统一读写（引擎唯一事实源入口） ----------
+
+// UpsertAsset 资产登记（去重/范围状态归一）。
+func (r *DomainRepository) UpsertAsset(a *store.Asset) (string, error) { return r.st.AddAsset(a) }
+
+// ListAssets 项目资产清单。
+func (r *DomainRepository) ListAssets(projectID string) ([]*store.Asset, error) {
+	return r.st.ListAssets(projectID)
+}
+
+// AddFinding 发现登记。
+func (r *DomainRepository) AddFinding(f *store.Finding) (string, error) { return r.st.AddFinding(f) }
+
+// ListFindings 项目发现清单。
+func (r *DomainRepository) ListFindings(projectID string) ([]*store.Finding, error) {
+	return r.st.ListFindings(projectID)
+}
+
+// AddEvidence 证据登记。
+func (r *DomainRepository) AddEvidence(e *store.EvidenceRecord) (string, error) {
+	return r.st.AddEvidence(e)
+}
+
+// UpsertCoverage 覆盖单元写回。
+func (r *DomainRepository) UpsertCoverage(c *store.CoverageEntry) (*store.CoverageEntry, error) {
+	return r.st.UpsertCoverage(c)
+}
+
+// ListCoverage 覆盖清单。
+func (r *DomainRepository) ListCoverage(projectID string) ([]*store.CoverageEntry, error) {
+	return r.st.ListCoverage(projectID)
+}
+
+// AddSubtask 子任务登记。
+func (r *DomainRepository) AddSubtask(t *store.Subtask) (string, error) {
+	return r.st.AddSubtask(t)
+}
+
+// ListSubtasks 子任务清单。
+func (r *DomainRepository) ListSubtasks(projectID string) ([]*store.Subtask, error) {
+	return r.st.ListSubtasks(projectID)
+}
+
+// ListAttackGraphs 项目攻击图清单（v10.0.2 P1-02 统一读）。
+func (r *DomainRepository) ListAttackGraphs(projectID string) ([]*store.AttackGraphRecord, error) {
+	return r.st.ListAttackGraphs(projectID)
+}
+
+// SaveAttackGraph 攻击图写回。
+func (r *DomainRepository) SaveAttackGraph(g *store.AttackGraphRecord) (string, error) {
+	return r.st.AddAttackGraph(g)
+}
+
 // auditEventByGate Gateway.Authorize 决策事件构造（correlation 贯通）。
 func auditEventByGate(projectID, taskID, engineID, action, decision, reasonCode string) *store.AuditEventRecord {
 	cid := fmt.Sprintf("corr-%d", time.Now().UnixNano())

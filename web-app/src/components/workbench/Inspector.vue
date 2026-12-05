@@ -1,10 +1,10 @@
 <template>
   <div class="insp">
     <div class="tabs">
+      <!-- v10.1.1：单排不溢出——去竖线分隔/紧凑字距；计数仅审批（红），其余在面板标题内可见（title 提示兜底） -->
       <template v-for="(t, i) in tabs" :key="t.id">
-        <span v-if="i > 0" class="tsep">|</span>
-        <div class="tab" :class="{active: cur === t.id}" @click="cur = t.id">
-          {{ t.label }}<span v-if="t.badge" class="cnt">{{ fmtCnt(t.badge) }}</span>
+        <div class="tab" :class="{active: cur === t.id}" :title="t.label + (t.badge ? ' · ' + fmtCnt(t.badge) : '')" @click="cur = t.id">
+          {{ t.label }}<span v-if="t.badge && t.alert" class="cnt alert">{{ fmtCnt(t.badge) }}</span>
         </div>
       </template>
     </div>
@@ -35,13 +35,14 @@ import BoardPanel from './BoardPanel.vue'
 // v3.7.4 BUG-001(B)：徽标压缩，>=100 显示 99+（6 Tab 窄面板下宽度可控）
 function fmtCnt(n) { const v = Number(n); return v >= 100 ? '99+' : String(n) }
 const cur = ref('approval')
+// v10.1：短标签 + 计数中性灰（红色仅审批 Tab——告警语义不稀释）
 const tabs = computed(() => [
-  { id: 'approval', label: '审批/提问', badge: projects.pendingApprovals.length + projects.pendingAsks.length || '' },
+  { id: 'approval', label: '审批', badge: projects.pendingApprovals.length + projects.pendingAsks.length || '', alert: true },
   { id: 'autonomy', label: '自主决策' },
   { id: 'subtask', label: '子任务', badge: (projects.detail?.subtasks || []).length || '' },
-  { id: 'tools', label: '工具调用', badge: stream.toolCalls.length || '' },
-  { id: 'coverage', label: '覆盖度' },
-  { id: 'files', label: '交付物', badge: (projects.files || []).length || '' },
+  { id: 'tools', label: '工具', badge: stream.toolCalls.length || '' },
+  { id: 'coverage', label: '覆盖' },
+  { id: 'files', label: '交付', badge: (projects.files || []).length || '' },
   { id: 'board', label: '黑板', badge: (projects.facts || []).length + (projects.loot || []).length || '' }
 ])
 // 有待审批时自动聚焦（仅首次）
@@ -51,12 +52,11 @@ watch(() => projects.pendingApprovals.length + projects.pendingAsks.length, n =>
 
 <style scoped>
 .insp{display:flex;flex-direction:column;min-height:0}
-/* v2.3.0 页签等宽分布 + 40px 头，与左/中栏统一 */
-.tabs{display:flex;height:40px;border-bottom:1px solid var(--border);flex-shrink:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
-.tab{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:5px;font-size:11.5px;color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid transparent;padding:0 6px;overflow:hidden}
-.tsep{flex:0 0 auto;align-self:center;color:var(--border);font-size:11px;user-select:none}
+/* v2.3.0 页签等宽分布 + 40px 头；v10.1.1：单排硬约束——nowrap+紧凑字距，超宽横向滚动兜底 */
+.tabs{display:flex;flex-wrap:nowrap;height:40px;border-bottom:1px solid var(--border);flex-shrink:0;overflow-x:auto;scrollbar-width:thin}
+.tab{flex:0 0 auto;display:flex;align-items:center;gap:5px;font-size:12px;color:var(--text2);cursor:pointer;white-space:nowrap;border-bottom:2px solid transparent;padding:0 8px;overflow:hidden}
 .tab:hover{color:var(--text);background:var(--bg3)}
 .tab.active{color:var(--accent2);border-bottom-color:var(--accent2);font-weight:600}
-.tab .cnt{background:var(--red);color:#fff;border-radius:9px;padding:0 4px;font-size:9.5px;line-height:14px;flex-shrink:0}
-.insp-body{flex:1;overflow-y:auto;padding:12px;min-height:0}
+.tab .cnt{background:var(--red);color:#fff;border-radius:9px;padding:0 5px;font-size:10px;line-height:15px;flex-shrink:0}
+.insp-body{flex:1;overflow-y:auto;overflow-x:hidden;padding:12px;min-height:0}
 </style>

@@ -1,9 +1,10 @@
 // 文案与映射（与后端枚举对应）
 export const STATUS_CN = { pending: '待执行', running: '运行中', done: '已完成', failed: '失败', killed: '已熔断', created: '已创建', paused: '已暂停', skipped: '已跳过', waiting: '等待中', finished: '已完成', cancelled: '已取消' }
+// v10.1.1：等级归一——真实数据为「高危/中危/低危/信息」（带危字），样式类/排序/统计统一按基础级（高/中/低/信息）
+export const sevBase = v => String(v || '').replace(/危$/, '')
 export const APPROVAL_CN = { pending: '待审批', approved: '已批准', rejected: '已拒绝', cancelled: '已取消', expired: '已过期（屏障超时）', timeout: '已超时' }
 export const EVTYPE_CN = { command: '命令执行', file: '文件产出', stage: '阶段事件', approval: '审批', hexstrike: '远程工具', finding: '漏洞记录' }
 export const COV_CN = { vulnerable: '存在漏洞', no_issue_found: '未发现问题', ruled_out: '已排除', waf_blocked: '被WAF拦截', needs_follow_up: '需跟进', skipped: '跳过' }
-export const POLICY_CN = { engine: '引擎裁决档（默认）', manual: '全部人工批准', l1: '仅L2高危人工批准', all: '全部操作自动批准' }
 export const STAGE_NAMES = { s1: '资产与范围', s2: '信息收集/侦察', s3: '威胁建模', s4: '漏洞发现', s5: '漏洞利用', s6: '后渗透/横向', s7: '影响证明/收尾', s8: '报告与建议', specA: '专项A·LLM目标', specB1: '专项B1·APP', specB2: '专项B2·小程序', specW: '专项W·源码白盒', chat: '对话指挥' }
 export const SUBTASK_ICON = { created: '○', running: '◐', waiting: '◔', finished: '●', failed: '✗' }
 export const SUBTASK_COLOR = { created: 'var(--muted)', running: 'var(--gold)', waiting: 'var(--purple)', finished: 'var(--green)', failed: 'var(--red)' }

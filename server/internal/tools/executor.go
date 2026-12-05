@@ -4,6 +4,7 @@
 package tools
 
 import (
+	"log"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -802,7 +803,11 @@ func (e *Executor) finalizeJobSidecar(projectID string, job *AsyncJob) {
 	b, _ := json.Marshal(sc)
 	dir := e.workspaceDir(projectID)
 	if os.MkdirAll(filepath.Join(dir, ".async"), 0o750) == nil {
-		_ = atomicWriteFile(filepath.Join(dir, ".async", "job-"+job.ID+".json"), b, 0o640)
+		// BUG-V101-007 修复（历史 BUG-CAND-24）：终态回写失败不再静默——sidecar 是
+		// IncompleteAsyncJobs 重启恢复与取证的事实源，丢失=任务终态不可追溯。
+		if err := atomicWriteFile(filepath.Join(dir, ".async", "job-"+job.ID+".json"), b, 0o640); err != nil {
+			log.Printf("[async] finalizeJobSidecar 回写失败 project=%s job=%s err=%v", projectID, job.ID, err)
+		}
 	}
 }
 
@@ -1141,7 +1146,8 @@ func newLimitedWriter(capBytes int) *limitedWriter {
 }
 
 func (w *limitedWriter) Write(p []byte) (int, error) {
-	w.totalIn += len(p)
+	pn := len(p) // v10.0.4（BUG-009）：先留原始长度——下方 p 会被 head/tail 切片重赋值
+	w.totalIn += pn
 	half := w.cap / 2
 	if len(w.head) < half {
 		take := min(half-len(w.head), len(p))
@@ -1154,7 +1160,10 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 			w.tail = w.tail[over:]
 		}
 	}
-	return w.totalIn, nil
+	// v10.0.4（BUG-009）：io.Writer 契约要求返回「本次写入的字节数」——原返回 totalIn
+	// （累计值），io.Copy 多块写入时判定 nw != len(p) → errInvalidWrite（"invalid write
+	// result"），命令实际成功却被标执行错误（生产 S4 实测复现：输出收集完整、退出码 0）。
+	return pn, nil
 }
 
 func (w *limitedWriter) String() string {

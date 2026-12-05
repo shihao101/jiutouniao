@@ -411,11 +411,12 @@ func (o *Orchestrator) toolHTTPRequest(ctx context.Context, p *store.Project, st
 		return "拒绝执行：该请求命中破坏性操作禁令。"
 	}
 	approvedBy := "auto"
-	// v9.8.0（方案 V1.1 §3.6 R01）：http_request 批准签发 Permit——执行前原子消费。
-	decision, permitID, err := o.approver.RequestWithPermit(ctx, p.ID, stageID,
-		curlEquiv, risk)
+	// v10.0.2（P0-02）：http_request 统一 ActionRequest 口径——签发与消费同一摘要
+	//（修复 v10.0.1 值传递导致的通道摘要断裂）。
+	httpReq := o.buildActionRequest(p, stageID, "http_request", curlEquiv, risk)
+	decision, permitID, err := o.approver.RequestAction(ctx, &httpReq)
 	if err == nil && permitID != "" {
-		if errTxt := o.approver.ValidateAndConsumePermit(permitID, approvalDigest(stageID, curlEquiv, risk)); errTxt != "" {
+		if errTxt := o.approver.ValidateAndConsumePermit(permitID, httpReq.Digest()); errTxt != "" {
 			_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
 				Type: "http_request", Input: truncateText(curlEquiv, 200),
 				Output: "PERMIT_GATE: " + errTxt, Risk: tools.Forbidden, ApprovedBy: "permit-gate"})
@@ -425,6 +426,15 @@ func (o *Orchestrator) toolHTTPRequest(ctx context.Context, p *store.Project, st
 		_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
 			Type: "approval", Input: "permit " + permitID,
 			Output: "Permit 原子消费成功（http_request 单次）", ApprovedBy: "permit-gate"})
+		// BUG-V101-004 修复（v10.1.0 全流程验证，历史 BUG-CAND-02）：http_request 补红队卡
+		// 执行时配额消费（P1-01 同级口径——此前该通道卡配额永不耗尽，构成配额旁路）。
+		if cerr := o.approver.ConsumeRTCardForExecution(p.ID, curlEquiv, stageID, "http_request"); cerr != nil {
+			_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+				Type: "http_request", Input: truncateText(curlEquiv, 200),
+				Output: "RT_QUOTA_GATE: " + cerr.Error(), Risk: tools.Forbidden, ApprovedBy: "rt-quota-gate"})
+			o.log(p, stageID, "⛔ 红队卡配额失败（http_request rt-quota-gate）：" + cerr.Error())
+			return "HTTP 请求被拒绝（红队卡配额失败）：" + cerr.Error()
+		}
 	}
 	if err != nil {
 		return "审批异常: " + err.Error()
@@ -679,6 +689,7 @@ func (o *Orchestrator) toolCredCommand(ctx context.Context, p *store.Project, st
 		return "错误: 模板被拒绝——占位符展开后除 \"$(cat .jtn-cred/…)\" 注入形态外不得再含 $( 或反引号（防凭据明文经命令替换外带）；请把凭据用于认证位（-u/-H/-A）而非拼进 DNS 查询/URL 等可外带结构"
 	}
 	o.log(p, stageID, fmt.Sprintf("🔐 cred_command（凭据 %s 临时文件中介，命令文本无明文）", credID))
+	// T05-GOVERNED(cred_command)：委托 toolRunCommand（治理链完整继承——RequestAction/消费/配额）
 	return o.toolRunCommand(ctx, p, stageID, cmd, reason+"（cred_command 经凭据 "+credID+" 注入，密文走临时文件，证据无明文）")
 }
 

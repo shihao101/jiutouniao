@@ -57,12 +57,11 @@ tags: "对抗,鉴权,差分,白名单遗漏,未授权,s4"
 
 ## v4.8 M6 工具通道兼容性声明
 
-> 口径（loop-core v4.8 纪律 3）：先 probe 后 batch——每个外部工具对目标首次使用前先用小样本探针确认可用性，探针被拦/挂起先切适配通道再批量；探针结果写入交付物工具声明小节。各工具在「挑战型 WAF / 封闭站」下的可用性与适配通道：
+> 通用工具通道、挑战态假阴性与适配方式统一见 `load_skill tool-channels`；本技能只保留专属差异。
 
 - authz-diff.py：**无 token 列无需会话态、纯匿名可全量执行（见第五节硬门）**；「有效token/正确签名」列批量复放需会话态；挑战型目标先 channel-snapshot 提取态注入 header 再跑矩阵。
 - field-exposure.py：纯匿名单角色模式零会话依赖；多角色模式需会话态（session-state-chain 供 token）；判据见 api-field-exposure 技能。
 - authz-matrix-roles.py：**端点级多角色复放矩阵（BFLA 机械化）**——取得 ≥2 角色会话后跑全端点表，EQUAL-200=越权候选（api-idor 角色矩阵节判据）；无身份项目不适用（匿名门已由本技能覆盖）。
-- curl：低频手工请求始终可用——也是挑战态复放的最小工具（channel-snapshot 快照 cookie/UA 复放）；禁用它做大批量枚举。
 
 ## v5.5.0 凭据仓库与带态注入（方案 A 接线——矩阵从手册级变为引擎可执行）
 

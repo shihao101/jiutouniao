@@ -1,10 +1,14 @@
 <template>
   <div class="page">
       <div class="pagehead"><h2>设置</h2><span class="sub">模型/测绘/代理/回连通道</span></div>
-    <!-- v8.0.0：设置四项横排二级目录（样式 A·pill 胶囊）——点击切换单卡片内容 -->
-    <div class="pillrow">
-      <button v-for="t in tabs" :key="t.k" class="pill" :class="{on: tab===t.k}" @click="tab=t.k">{{ t.label }}</button>
-    </div>
+    <!-- v10.1：设置左侧竖排二级目录 + 输入框统一宽度对齐 -->
+    <div class="set-grid">
+      <div class="set-tabs">
+        <div v-for="t in tabs" :key="t.k" class="set-tab" :class="{ on: tab === t.k }" @click="tab = t.k">
+          <component :is="t.icon" :size="15" class="ic" aria-hidden="true" />{{ t.label }}
+        </div>
+      </div>
+      <div class="set-body">
     <div v-show="tab === 'models'">
       <div class="card">
         <h4>模型配置（可配置多个，创建项目时选择）</h4>
@@ -119,7 +123,7 @@
         <b>auto 回退链</b>：A1 自托管 interactsh（自有域+公网入站，交互不出第三方，首选）→ C 用户自设（interactsh/dnslog/webhook）→ A2 本地监听器（内网/靶场零外联）→ B 公共 interactsh（免配置兜底，只允许无害探针）。
         保存后热生效；运行中项目下次 oob_check 使用新配置。ROE oob_callback=deny 时仅 A2 本地监听可用。</p>
       <label class="fld">模式</label>
-      <select v-model="oob.mode" style="width:260px">
+      <select v-model="oob.mode">
         <option value="auto">auto（回退链自动选择，推荐）</option>
         <option value="local">local（本机自建 A1/A2）</option>
         <option value="public">public（公共 interactsh）</option>
@@ -171,19 +175,22 @@
       <div v-if="oob.testResult" class="mono" style="font-size:11.5px;margin-top:6px;white-space:pre-wrap" :style="{color: oob.testResult.ok ? 'var(--green)' : 'var(--red)'}">{{ oob.testResult.text }}</div>
     </div>
     </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { onMounted, reactive, ref, computed } from 'vue'
+import { Cpu, KeyRound, Link2, Activity } from 'lucide-vue-next'
 
-// v8.0.0：设置四项横排二级目录（pill 胶囊，样式 A）
+// v10.1：设置左侧竖排二级目录（原横排 pill 胶囊）
 const tab = ref('models')
 const tabs = [
-  { k: 'models', label: '模型配置' },
-  { k: 'recon', label: '空间测绘 Key' },
-  { k: 'proxy', label: '代理配置' },
-  { k: 'oob', label: 'OOB 回连通道' },
+  { k: 'models', label: '模型配置', icon: Cpu },
+  { k: 'recon', label: '空间测绘 Key', icon: KeyRound },
+  { k: 'proxy', label: '代理配置', icon: Link2 },
+  { k: 'oob', label: 'OOB 回连通道', icon: Activity },
 ]
 import { api } from '../api.js'
 import { session } from '../stores/session.js'
@@ -409,10 +416,7 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.pillrow{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
-.pill{border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:999px;padding:5px 14px;font-size:12.5px;cursor:pointer}
-.pill:hover{border-color:var(--accent2)}
-.pill.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+/* v10.1：竖排 Tab 由全局 .set-grid/.set-tab/.set-body 承载（含输入框 480px 对齐） */
 .model-row{display:flex;gap:8px;align-items:center;border-bottom:1px dashed var(--border);padding:8px 0}
 .fld{display:block;color:var(--muted);font-size:12px;margin:8px 0 4px}
 input,select{width:100%}
@@ -422,5 +426,5 @@ details.opt input, details.opt select{margin-bottom:2px}
   background:var(--bg2);border:1px solid var(--border);border-radius:8px;
   box-shadow:var(--shadow-lg);margin-top:2px}
 .model-dd-item{padding:7px 12px;font-size:12.5px;cursor:pointer;color:var(--text2)}
-.model-dd-item:hover{background:rgba(88,166,255,.12);color:var(--text)}
+.model-dd-item:hover{background:var(--brand-tint);color:var(--text)}
 </style>

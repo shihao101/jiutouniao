@@ -67,14 +67,34 @@ await page.waitForTimeout(600);
 t('快捷键 g f → 漏洞', page.url().includes('#/findings'));
 
 // 6) 工作台工具卡语义边条
+// v10.0.3（BUG-004）：断言⑥前置自足种子——标准 CI 条件（全新实例+新建项目）下项目没有
+// 工具调用记录，.toolcard 必然 0，断言⑥对全新项目必然失败（CI e2e 交互步骤 exit 1）。
+// 通过 API 触发一次真实 mock chat（产生 run_command 工具调用与 stream 记录）后再断言；
+// 种子失败则如实失败，判定标准（bordered>0）不放宽。
+try {
+  const seed = await fetch(`${BASE}/api/projects/${PROJ}/chat`, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: 'e2e seed: 演示一次只读检查' }),
+  });
+  if (!seed.ok) console.error('seed-chat 非 2xx:', seed.status);
+} catch (e) {
+  console.error('seed-chat 失败:', e.message);
+}
 await page.goto(`${BASE}/?i=2#/workbench`, { waitUntil: 'domcontentloaded' });
 await page.waitForTimeout(700);
 await page.evaluate(() => { location.hash = '#/workbench' });
-await page.waitForTimeout(1500);
-const bordered = await page.evaluate(() => {
-  const els = [...document.querySelectorAll('.toolcard')].slice(0, 40);
-  return els.filter(el => getComputedStyle(el).borderLeftWidth === '3px').length;
-});
+// v10.0.1：工具卡渲染依赖 stream 异步回填——轮询等待出现（最多 8s）再断言，
+// 判定标准不变（bordered>0），消除冷启动竞态误报。
+let bordered = 0;
+for (let i = 0; i < 16; i++) {
+  await page.waitForTimeout(500);
+  bordered = await page.evaluate(() => {
+    const els = [...document.querySelectorAll('.toolcard')].slice(0, 40);
+    return els.filter(el => getComputedStyle(el).borderLeftWidth === '3px').length;
+  });
+  if (bordered > 0) break;
+}
 t('工具卡左边条已生效（>0）', bordered > 0);
 
 console.log(JSON.stringify({ pass: ok.length, fail: bad.length, bad, consoleErrors: cerr.length }));

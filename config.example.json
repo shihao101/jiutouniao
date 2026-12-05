@@ -58,9 +58,12 @@
     "resume_grant_pct": 25,
     "receipt_cslim": true,
     "channel_pool": [],
-    "sandbox_required": false,
+    "sandbox_required": true,
     "sandbox_image": "jiutouniao:latest",
-    "sandbox_network": "none"
+    "sandbox_network": "none",
+    "sandbox_host_workspace_root": "",
+    "sandbox_tools_volume": "jt-tools-vol",
+    "sandbox_install_network": "bridge"
   },
   "auth_token": "",
   "allow_token_query": false,

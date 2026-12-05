@@ -159,7 +159,7 @@ func TestV600PolicyYamlsLoadable(t *testing.T) {
 	if _, err := LoadExecutionProfiles("../../../policies/execution-profiles.yaml"); err != nil {
 		t.Fatalf("execution-profiles.yaml 应可解析: %v", err)
 	}
-	ep, err := LoadROEProfile("../../../policies/roe-profile.example.yaml")
+	ep, err := LoadROEProfile("../../../policies/deployment-roe-profile.example.yaml")
 	if err != nil {
 		t.Fatalf("roe-profile.example.yaml 应可解析: %v", err)
 	}

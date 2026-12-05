@@ -38,6 +38,18 @@ func TestV833RunStageGrantsOnPaused(t *testing.T) {
 	if o.loopTotal == nil {
 		o.loopTotal = map[string]int{}
 	}
+	// v10.1.2 夹具补初始化：流水线协程内 consumeInput/批量预算会写这些 map——生产
+	// NewOrchestrator 全量初始化，测试装配需对齐，否则 goroutine panic（可恢复但污染日志、
+	// 且与断言竞态会让本测试间歇失败）。
+	if o.inputs == nil {
+		o.inputs = map[string][]string{}
+	}
+	if o.batchStats == nil {
+		o.batchStats = map[string]*batchBudgetState{}
+	}
+	if o.inhLogged == nil {
+		o.inhLogged = map[string]bool{}
+	}
 	// 调试：grantResumeBudget 直调同 fixture 应授予（TestV833GrantOnPaused 已证）
 	o.grantResumeBudget(p)
 	t.Logf("直调后 BudgetGrants=%d status=%s", p.BudgetGrants, p.Status)

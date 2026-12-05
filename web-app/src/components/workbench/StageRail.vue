@@ -62,7 +62,7 @@ const dotColor = s => ({ running: 'var(--gold)', done: 'var(--green)', failed: '
 .srail-body{padding:8px}
 .stage-item{display:flex;gap:8px;align-items:stretch;padding:7px 8px 7px 6px;border-radius:8px;cursor:pointer;margin-bottom:3px;position:relative}
 .stage-item:hover{background:var(--bg3)}
-.stage-item.active{background:rgba(88,166,255,.1)}
+.stage-item.active{background:var(--brand-tint)}
 .stage-item .bar{width:3px;border-radius:2px;background:var(--border);flex-shrink:0}
 .stage-item.running .bar{background:var(--gold)}
 .stage-item.done .bar{background:var(--green)}

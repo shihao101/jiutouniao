@@ -68,7 +68,7 @@ func TestV920RecordRTCardTool(t *testing.T) {
 	}
 	// ② 合法建卡 → pending_approval 卡 + 审批工单留痕
 	got = o.dispatch(context.Background(), p, "s6", mkCall("record_rt_card",
-		`{"category":"lateral","target":"10.0.0.0/24","action_digest":"d-lat-9",
+		`{"category":"lateral","target":"10.0.0.0/24",
 		  "time_window":"02:00-04:00","max_impact":"只读枚举+标记文件",
 		  "evidence_req":"横向路径图","stop_condition":"发现业务数据即停","reason":"S6 横向路径评估授权任务"}`))
 	if strings.Contains(got, "错误") {
@@ -98,7 +98,7 @@ func TestV920RedTeamGateRequiresCard(t *testing.T) {
 	}
 	// ② 建卡+批准 → 放行
 	got := o.dispatch(context.Background(), p, "s6", mkCall("record_rt_card",
-		`{"category":"lateral","target":"10.0.0.0/24","action_digest":"d-lat-2",
+		`{"category":"lateral","target":"10.0.0.0/24",
 		  "max_impact":"探测枚举","reason":"横向授权任务"}`))
 	if strings.Contains(got, "错误") {
 		t.Fatal("② 建卡应成功")

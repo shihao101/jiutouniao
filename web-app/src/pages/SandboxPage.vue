@@ -9,24 +9,54 @@
           <tr v-for="c in controls" :key="c.id">
             <td><b>{{ c.id }}</b></td>
             <td>{{ c.name }}</td>
-            <td :style="{color: 'var(--green)'}">{{ c.policy }}</td>
+            <td style="color:var(--text2)">{{ c.policy }}</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <div class="card pending">
-      <div class="sec-title" style="color:var(--gold)">沙箱运行实例 · 待接入</div>
-      <p style="color:var(--muted);font-size:12.5px;margin:4px 0">
-        DockerSandboxRunner/LocalSandboxRunner 已投产（v9.9.1：任务级容器隔离 + 非 root + 只读根 + pids/mem 上限）；
-        沙箱实例生命周期只读接口尚未开放，本区块标记为待接入（方案 §53：不得伪造业务完成状态）。
-        接口就绪后此处展示实例列表（容器 ID/任务/网络模式/资源占用/销毁时间）。
+    <div class="card">
+      <div class="sec-title">执行通道状态与异步沙箱实例（真实投影）</div>
+      <p style="font-size:12px;margin:4px 0;color:var(--text2)">
+        <span class="chip" :style="{color: cfg.required ? 'var(--gold)' : 'var(--muted)'}">sandbox_required={{ cfg.required ? 'true（生产隔离强制）' : 'false（开发模式）' }}</span>
+        <span class="chip" :style="{color: cfg.assembled ? 'var(--green)' : 'var(--muted)'}">执行器 {{ cfg.assembled ? '已装配' : '未装配' }}</span>
+        <span class="chip" :style="{color: cfg.docker_available ? 'var(--green)' : 'var(--red)'}">Docker Daemon {{ cfg.docker_available ? '可用' : '不可用' }}</span>
       </p>
+      <table v-if="jobs.length" class="grid">
+        <thead><tr><th>JobID</th><th>状态</th><th>退出码</th><th>命令</th><th>清理</th></tr></thead>
+        <tbody>
+          <tr v-for="j in jobs" :key="j.id">
+            <td style="font-family:monospace;font-size:11.5px">{{ j.id }}</td>
+            <td><span class="badge" :style="{color: jobColor(j.state)}">{{ j.state }}</span></td>
+            <td>{{ j.exit_code }}</td>
+            <td style="font-family:monospace;font-size:11px;max-width:280px;overflow-wrap:anywhere">{{ j.command }}</td>
+            <td style="font-size:11px" :style="{color: j.cleanup_error ? 'var(--red)' : 'var(--muted)'}">{{ j.cleanup_error || 'ok' }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-else style="color:var(--muted);font-size:12.5px;margin:4px 0">暂无沙箱异步任务实例——run_async 于沙箱装配时生成（状态 running→finished/failed/cancelled 真实生命周期）。</p>
     </div>
   </div>
 </template>
 <script setup>
-// v10.0.0（方案 01-WEB-UI-V1.0 §4）：沙箱中心——控制矩阵展示（与 v960_docker_sandbox.go
-// 注入的 docker run 参数一一对应）；实例生命周期接口开放后替换。
+// v10.0.1（P1-05）：沙箱中心——控制矩阵 + 真实实例投影（GET /sandboxes：
+// 配置/装配/守护可用性三层如实区分 + .async job 真实生命周期）。
+import { ref, onMounted } from 'vue'
+import { sandboxAPI } from '../api/client.js'
+import { projects } from '../stores/projects.js'
+const cfg = ref({ required: false, assembled: false, docker_available: false })
+const jobs = ref([])
+async function load() {
+  if (!projects.currentId) return
+  try {
+    const d = await sandboxAPI.list(projects.currentId)
+    cfg.value = d?.config || cfg.value
+    jobs.value = d?.jobs || []
+  } catch { /* 真实失败如实展示空态 */ }
+}
+onMounted(load)
+function jobColor(s) {
+  return { finished: 'var(--green)', running: 'var(--accent2)', failed: 'var(--red)', cancelled: 'var(--muted)' }[s] || 'var(--text2)'
+}
 const controls = [
   { id: 'SBX-01', name: '文件系统隔离', policy: '仅挂载任务工作目录 /work；宿主敏感路径不可见' },
   { id: 'SBX-02', name: '数据隔离', policy: '跨项目数据不可见；根文件系统只读 + /tmp 独立 tmpfs' },

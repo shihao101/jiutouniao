@@ -9,6 +9,7 @@ package engine
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -32,17 +33,26 @@ func TestV888HeadsRegistryWiring(t *testing.T) {
 		if strings.TrimSpace(h.Body) == "" {
 			t.Fatalf("%s 阶段头正文不得为空", id)
 		}
-		// v8.8.0（方案 §7.2 阶段头统一模板）：主流程八阶段的输入/不适用与阻断处理/收口条件
-		// 三锚点必须在位（统一收口锚节；强制规则仍由代码承载，阶段头只做目标/任务/交付/收口
-		// 自述）。专项头按 §十一 单独组织，不套主流程模板。
-		if h.Kind == "stage" &&
-			(!strings.Contains(h.Body, "统一收口锚") || !strings.Contains(h.Body, "输入") ||
-				!strings.Contains(h.Body, "不适用与阻断处理") || !strings.Contains(h.Body, "收口条件")) {
-			t.Fatalf("%s 阶段头缺统一收口锚（§7.2 模板对齐）", id)
+		// v10.1.2（提示词/Skills 精简）：统一收口锚从各阶段头集中到 loop-core「阶段收口」
+		// 单一来源（scripts/verify_prompt_skill_refactor.py 同契约）——阶段头只做目标/任务/
+		// 交付自述，不再自带收口锚节；收口语义断言移至下方 loop-core 检查。
+		if h.Kind == "stage" && strings.Contains(h.Body, "统一收口锚") {
+			t.Fatalf("%s 阶段头不应再自带统一收口锚（v10.1.2 已集中到 loop-core 阶段收口）", id)
 		}
 	}
 	if m, ok := heads["main"]; !ok || m.Kind != "main" {
 		t.Fatal("主控头应在册（kind=main）")
+	}
+	// v10.1.2 统一收口锚单一来源：收口三语义（输入承接/不适用与阻断处理/收口条件）由
+	// loop-core「阶段收口」节集中承载，各阶段头不再重复。
+	core, err := os.ReadFile("../../../prompts/loop-core.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kw := range []string{"## 阶段收口", "complete_stage", "不适用"} {
+		if !strings.Contains(string(core), kw) {
+			t.Fatalf("loop-core 缺统一收口语义 %q（v10.1.2 单一来源契约）", kw)
+		}
 	}
 	// 顺序接线：s1<s2<s3<s4 < 专项 < s5<s6<s7<s8（assignOrder 固定流水线序）
 	order := []string{"s1", "s2", "s3", "s4", "specA", "specB1", "specB2", "specW", "s5", "s6", "s7", "s8"}

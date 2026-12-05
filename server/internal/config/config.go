@@ -202,6 +202,14 @@ type EngineConfig struct {
 	// 网络模式默认 none（fail-closed，按任务声明放通需显式配置）。
 	SandboxImage   string `json:"sandbox_image"`
 	SandboxNetwork string `json:"sandbox_network"`
+	// v10.0.2（P0-03）：宿主可见工作区根路径——应用容器内 DataDir 与宿主 Docker Daemon
+	// 视角的路径映射（容器挂载 ./projects:/app/projects 时宿主侧为 ./projects 绝对路径）。
+	// 空=与 DataDir 同路径（仅 daemon 在同一文件系统命名空间时正确，如 DinD）。
+	SandboxHostWorkspaceRoot string `json:"sandbox_host_workspace_root"`
+	// v10.0.2（P0-04）：持久工具卷（命名卷）——install_tool 经一次性 root 容器写入卷，
+	// 任务容器只读挂载（非 root 任务容器不承担安装职责，安装结果跨任务持久可用）。
+	SandboxToolsVolume   string `json:"sandbox_tools_volume"`
+	SandboxInstallNetwork string `json:"sandbox_install_network"`
 	ProbeTiering        *bool    `json:"probe_tiering"`         // v7.7.1 红队模式：低产出合规类（基线类）一轮探针后深化不再计产出（收敛 idle 累积→预算让渡高价值族；默认 true；false=合规模式，行为与旧版一致）
 	BaselineTierClasses []string `json:"baseline_tier_classes"` // v7.7.1 基线类清单（vuln_class/endpoint 子串匹配；默认 C-24 TLS/邮件安全 + C-25 安全头——实测 no_issue_found 大头、产出全低危）
 

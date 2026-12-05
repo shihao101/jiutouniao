@@ -1,9 +1,12 @@
 <template>
   <div class="login-wrap">
     <div class="login-card">
-      <div class="pagehead"><h2>登录</h2><span class="sub">渗透测试智能体 · 仅限书面授权使用</span></div>
-        <h2 style="text-align:center;margin-bottom:4px">九头鸟（鬼車）</h2>
-      <p style="text-align:center;color:var(--muted);font-size:12px;margin-bottom:16px">渗透测试智能体 · 仅限书面授权使用</p>
+      <!-- v10.1：去除双标题/双副标题（原 pagehead「登录」与下方品牌区重复，审计 D-1） -->
+      <div class="login-brand">
+        <span class="sigil">九</span>
+        <h2>九头鸟（鬼車）</h2>
+        <p>渗透测试智能体 · 仅限书面授权使用</p>
+      </div>
       <label class="fld" for="login-user">账号</label>
       <input id="login-user" v-model="user" placeholder="请输入账号" autocomplete="username" @keyup.enter="login">
       <label class="fld" for="login-pass">密码</label>
@@ -14,7 +17,7 @@
         <img v-if="captchaSvg" :src="captchaSvg" style="height:36px;border-radius:6px;cursor:pointer" title="点击刷新" @click="loadCaptcha">
       </div>
       <p v-if="err" style="color:var(--red);font-size:12px;margin-top:8px">{{ err }}</p>
-      <button class="primary" style="width:100%;margin-top:14px;padding:9px" @click="login">登 录</button>
+      <button class="primary lg" style="width:100%;margin-top:14px" @click="login">登 录</button>
     </div>
   </div>
 </template>
@@ -31,7 +34,8 @@ const captchaSvg = ref('')
 let captchaId = ''
 
 async function loadCaptcha() {
-  const j = await fetch('/api/captcha').then(r => r.json())
+  // v10.0.2（UI-03）：captcha 迁移统一 client（login POST 保留独立——口令语义在会话建立前）
+  const j = await import('../api/client.js').then(m => m.api('/api/captcha'))
   captchaId = j.captcha_id
   captchaSvg.value = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(j.svg)))
   captcha.value = ''
@@ -58,4 +62,10 @@ onMounted(loadCaptcha)
 .login-card{width:360px;background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:26px}
 .fld{display:block;color:var(--muted);font-size:12px;margin:10px 0 4px}
 input{width:100%}
+/* v10.1：品牌区居中 + 深青徽标（demo 口径） */
+.login-brand{display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:18px}
+.login-brand .sigil{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(135deg,var(--brand-strong),var(--brand-deep));font-size:20px;font-weight:800;font-family:var(--mono)}
+.login-brand h2{font-size:var(--fs-lg);font-weight:700}
+.login-brand p{font-size:var(--fs-xs);color:var(--muted)}
 </style>

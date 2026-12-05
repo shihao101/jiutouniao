@@ -70,14 +70,14 @@ const running = computed(() => (projects.subagents || []).filter(r => r.status =
 .dim{color:var(--muted);font-size:11px}
 .mono{font-family:var(--mono,monospace)}
 .chip{font-size:10.5px;padding:1px 7px;border-radius:9px;border:1px solid var(--border)}
-.cf-confirmed{color:#2e9e5b;border-color:#2e9e5b}
-.cf-tentative{color:#c99a2e;border-color:#c99a2e}
+.cf-confirmed{color:var(--green);border-color:var(--green)}
+.cf-tentative{color:var(--gold);border-color:var(--gold)}
 .cf-deprecated{color:var(--muted)}
-.st-running{color:#3b82c4;border-color:#3b82c4}
-.st-finished{color:#2e9e5b;border-color:#2e9e5b}
-.st-killed,.st-failed{color:#c0504d;border-color:#c0504d}
-.vf-verified{color:#2e9e5b;border-color:#2e9e5b}
-.vf-unverified{color:#c99a2e;border-color:#c99a2e}
+.st-running{color:var(--info);border-color:var(--info)}
+.st-finished{color:var(--green);border-color:var(--green)}
+.st-killed,.st-failed{color:var(--red);border-color:var(--red)}
+.vf-verified{color:var(--green);border-color:var(--green)}
+.vf-unverified{color:var(--gold);border-color:var(--gold)}
 .vf-invalid{color:var(--muted)}
 .b-table{width:100%;border-collapse:collapse;font-size:11.5px}
 .b-table th,.b-table td{border:1px solid var(--border);padding:4px 6px;text-align:left;word-break:break-all}

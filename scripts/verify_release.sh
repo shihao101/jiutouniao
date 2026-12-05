@@ -31,11 +31,14 @@ item "README 版本行一致"     bash -c "grep -qF \"当前版本 **v$VER**\" $
 item "README 技能数一致($SKILL_N)" bash -c "grep -q \"目录 $SKILL_N 个中文攻击剧本\" $R/README.md"
 item "技能引用零悬空"        bash -c "cd $R && grep -rhoE 'load_skill[ （]+[a-zA-Z0-9_-]+' heads/ skills/ prompts/ | grep -oE '[a-zA-Z0-9_-]+$' | grep -v '^query$' | sort -u | while read id; do [ -f \"skills/\$id.md\" ] || echo \"dangling: \$id\"; done | wc -l | grep -q '^0$'"
 item "技能 id=文件名"        bash -c "cd $R/skills && for f in *.md; do id=\$(head -6 \"\$f\" | grep -oP '^id: \\K.*' | tr -d '\"'); [ \"\$id\" = \"\${f%.md}\" ] || exit 1; done"
+item "提示词/Skills 完整性守卫" python3 "$R/scripts/verify_prompt_skill_refactor.py"
+item "技能 manifest 可复现" python3 "$R/scripts/gen_skill_manifest.py" --check
+item "技能依赖图无孤儿/悬空" python3 "$R/scripts/skill-audit.py"
 item "Python 语法（评测器/浏览器套件）" bash -c "python3 -m py_compile $R/scripts/eval_run.py $R/browser-kit/browser_login.py"
 item "打包（含敏感扫描）"     bash -c "cd $R && python3 scripts/pack.py | grep -q '敏感扫描: 通过'"
 item "部署包存在"           bash -c "ls $R/dist/jiutouniao_v${VER}_部署包.zip >/dev/null"
 item "容器运行中"           bash -c "docker ps --filter name=jiutouniao --filter status=running | grep -q jiutouniao"
-item "镜像与容器一致"        bash -c "[ \"\$(docker inspect jiutouniao --format '{{.Image}}' | cut -c8-19)\" = \"\$(docker images jiutouniao:latest --format '{{.ID}}' | cut -c1-12)\" ]"
+item "镜像与容器一致"        bash -c 'command -v docker >/dev/null 2>&1 || exit 1; ci=$(docker inspect jiutouniao --format "{{.Image}}") || exit 1; ii=$(docker image inspect jiutouniao:latest --format "{{.Id}}") || exit 1; [ -n "$ci" ] && [ -n "$ii" ] && [ "$ci" = "$ii" ]'
 item "API 版本=版本常量"     bash -c "curl -s -m 5 http://localhost:8787/api/public/info | grep -q \"\\\"version\\\":\\\"$VER\\\"\""
 item "Web 可达"            bash -c "curl -s -m 5 -o /dev/null -w '%{http_code}' http://localhost:8787/ | grep -q 200"
 item "新引擎符号在镜像内"     bash -c "docker exec jiutouniao sh -c 'strings /app/jiutouniao | grep -q spawn_subagent && strings /app/jiutouniao | grep -q barrier_timeout_sec'"

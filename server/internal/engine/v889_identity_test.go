@@ -26,7 +26,8 @@ func v889Orch(t *testing.T) (*Orchestrator, *store.Store, *store.Project) {
 	o, st := v48Orchestrator(t)
 	o.liveP = map[string]*store.Project{}
 	p := &store.Project{ID: "P-V889", Target: "https://t.example.com", Authorized: true,
-		ROEAcknowledgedAt: "2026-12-01T00:00:00Z", Status: "paused"}
+		ROEAcknowledgedAt: "2026-12-01T00:00:00Z", Status: "paused",
+		StageStates: map[string]*store.StageState{}} // v10.1.2：brain 自主评审写 StageStates["s4"]，nil map 会 panic
 	if err := st.SaveProject(p); err != nil {
 		t.Fatal(err)
 	}

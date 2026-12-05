@@ -101,6 +101,15 @@ type EngineTask struct {
 	Preconditions []string
 	Gateway       *TaskGateway   // 统一执行入口（nil = fail-closed）
 	Payload       *EnginePayload // 业务载荷（各引擎领域写回输入）
+	Ctx           context.Context // v10.0.1（P0-04）：任务上下文（Kill 级联取消可达；nil=Background）
+}
+
+// taskCtx 任务上下文兜底（nil → Background；引擎执行不得脱离取消链）。
+func taskCtx(task *EngineTask) context.Context {
+	if task.Ctx != nil {
+		return task.Ctx
+	}
+	return context.Background()
 }
 
 // TaskGateway 统一网关句柄（§10.3：Execute 只能通过统一 Gateway 执行动作）。
@@ -125,7 +134,7 @@ func (g *TaskGateway) Authorize(taskRef, stage, action string) (bool, string) {
 	if msg := g.o.governanceGates(p, stage, action, "engine-gateway", false); msg != "" {
 		// v9.5.1（方案 V1.0 §8.4 B3）：治理门 DENY 同样写 AuditEvent（决策全路径贯通——
 		// 修复前仅审批后路径写审计，治理门拦截面审计缺失）。
-		_, _ = g.o.store.AddAuditEvent(auditEventByGate(p.ID, taskRef, "engine", action,
+		_, _ = g.o.DomainRepo().AppendAudit(auditEventByGate(p.ID, taskRef, "engine", action,
 			"DENY", "DENY_BY_GATE("+truncateText(msg, 120)+")"))
 		return false, "DENY_BY_GATE(" + truncateText(msg, 160) + ")"
 	}
@@ -137,21 +146,21 @@ func (g *TaskGateway) Authorize(taskRef, stage, action string) (bool, string) {
 		truncateText(action, 300), risk)
 	if aerr != nil {
 		// v9.5.0（方案 V1.0 §8.4）：DENY 决策写 AuditEvent（追加不可变，关联 ID 贯通）。
-		_, _ = g.o.store.AddAuditEvent(auditEventByGate(p.ID, taskRef, "engine", action,
+		_, _ = g.o.DomainRepo().AppendAudit(auditEventByGate(p.ID, taskRef, "engine", action,
 			"DENY", truncateText(aerr.Error(), 120)))
 		return false, "DENY_BY_APPROVAL(" + truncateText(aerr.Error(), 160) + ")"
 	}
 	switch decision {
 	case "approved", "auto-approved":
-		_, _ = g.o.store.AddAuditEvent(auditEventByGate(p.ID, taskRef, "engine", action,
+		_, _ = g.o.DomainRepo().AppendAudit(auditEventByGate(p.ID, taskRef, "engine", action,
 			"ALLOW", decision))
 		return true, "ALLOW(" + decision + ")"
 	case "timeout":
-		_, _ = g.o.store.AddAuditEvent(auditEventByGate(p.ID, taskRef, "engine", action,
+		_, _ = g.o.DomainRepo().AppendAudit(auditEventByGate(p.ID, taskRef, "engine", action,
 			"WAIT_APPROVAL", "timeout"))
 		return false, "WAIT_APPROVAL_TIMEOUT(审批超时)"
 	default:
-		_, _ = g.o.store.AddAuditEvent(auditEventByGate(p.ID, taskRef, "engine", action,
+		_, _ = g.o.DomainRepo().AppendAudit(auditEventByGate(p.ID, taskRef, "engine", action,
 			"DENY", decision))
 		return false, "DENY_BY_APPROVAL(" + decision + ")"
 	}
@@ -228,37 +237,18 @@ func (r *EngineRegistry) ForStage(stageID string) Engine {
 }
 
 // engineRegistry orchestrator 侧注册表句柄（惰性构建）。
+// BUG-V101-005 修复（v10.1.0 全流程验证，历史 BUG-CAND-05）：sync.Once 保护惰性构建——
+// 多项目 Worker 并发 RunSchedulerOnce 时原 check-then-build 存在数据竞争（go race 实报形态）。
 func (o *Orchestrator) engineRegistry() *EngineRegistry {
-	if o.engRegistry == nil {
+	o.engRegOnce.Do(func() {
 		o.engRegistry = newEngineRegistry()
-	}
+	})
 	return o.engRegistry
 }
 
 
-// gatewayExecuteSteps v9.4.0（方案 V1.0 §3.4）：引擎 Execute 的真实 PEP 消费通道——
-// 计划步骤逐条经 TaskGateway.Authorize（治理门+审批全链）；任一 DENY → Status=denied
-//（引擎不得报告成功，ENG-06）；全 ALLOW → Status=succeeded 并记录审批工单引用。
-// E1-E5 全量业务执行（读取事实源/写领域对象/解析观察）属 R4 全量工作包，本轮切片交付
-// 真实治理消费与产物校验；固定摘要形态已移除。
-func gatewayExecuteSteps(g *TaskGateway, engineName, taskID string, plan *ExecutionPlan) (*EngineResult, error) {
-	if g == nil {
-		return &EngineResult{Engine: engineName, TaskID: taskID, Status: "blocked",
-			ReasonCode: "FAIL_CLOSED(网关未装配——引擎不掌握执行权)", Summary: "执行被拒绝"}, nil
-	}
-	var refNotes []string
-	for _, step := range plan.Steps {
-		allowed, decision := g.Authorize(taskID, plan.Stage, step)
-		refNotes = append(refNotes, "工单决策: "+decision)
-		if !allowed {
-			return &EngineResult{Engine: engineName, TaskID: taskID, Status: "denied",
-				ReasonCode: decision, Summary: "执行被治理链拒绝（ENG-06：DENY 不得报告成功）",
-				RefNotes: refNotes}, nil
-		}
-	}
-	return &EngineResult{Engine: engineName, TaskID: taskID, Status: "succeeded",
-		Summary: "计划步骤全部经统一 PEP 放行（真实治理消费）", RefNotes: refNotes}, nil
-}
+// gatewayExecuteSteps 已于 v10.0.2（P0-05）删除——"计划步骤全部 ALLOW 即 succeeded"
+// 的空载假成功陷阱根除；E3 动作统一走 RequestAction+Permit+消费（P0-02），E5 为账本操作。
 
 // ---------- E1 资产与情报引擎（s1+s2：资产登记/关联/技术栈/被动情报/身份入口） ----------
 
@@ -281,21 +271,29 @@ func (e *assetEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*EngineRes
 	}
 	// v9.5.0：Payload 写回是台账操作（不触网）——不经动作 PEP；采集动作自身的治理
 	// 由采集器（模型/工具）在 dispatch 治理链承担。ENG-01 断言的是领域写回真实发生。
+	// v10.0.1（P0-04）：缺少必要 Payload 必须 BLOCKED——治理门全 ALLOW 不等于业务执行
+	//（原 gatewayExecuteSteps 空载假成功，方案 §2.4 禁止）。
 	if task.Payload == nil || len(task.Payload.Assets) == 0 {
-		return gatewayExecuteSteps(task.Gateway, e.Name(), task.ID, plan)
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "EMPTY_PAYLOAD(缺少资产载荷——台账操作无从发生)", Summary: "任务被阻断"}, nil
 	}
 	res := &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "succeeded"}
 	// v9.5.0（方案 V1.0 §3.3 E1）：领域写回——采集资产登记入台账（去重；task_id 关联）。
 	// v9.9.1（方案 V1.1 §7.4 R06）：领域写回通过 DomainRepository（统一事实源生产接管）。
 	o := task.Gateway.o
 	repo := o.DomainRepo()
-	existing, _ := o.store.ListAssets(task.ProjectID)
+	existing, _ := repo.ListAssets(task.ProjectID)
 	seen := map[string]bool{}
 	for _, a := range existing {
 		seen[a.Value] = true
 	}
 	for _, spec := range task.Payload.Assets {
+		// v10.0.2（P0-06）：资产结构化校验——非法值（超长/控制字符）拒绝登记并留痕。
 		if spec.Value == "" || seen[spec.Value] {
+			continue
+		}
+		if len(spec.Value) > 253 || strings.ContainsAny(spec.Value, "\x00\n\r") {
+			res.RefNotes = append(res.RefNotes, "非法资产值拒绝登记: "+truncateText(spec.Value, 40))
 			continue
 		}
 		_, err := repo.AppendAudit(&store.AuditEventRecord{ProjectID: task.ProjectID,
@@ -303,7 +301,7 @@ func (e *assetEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*EngineRes
 			Decision: "ALLOW", ReasonCode: "E1_ENGINE_WRITEBACK", PolicyVersion: "v9.9.0",
 			CorrelationID: task.ID, Actor: "engine"})
 		_ = err
-		if _, err := o.store.AddAsset(&store.Asset{ProjectID: task.ProjectID, Stage: task.Stage,
+		if _, err := repo.UpsertAsset(&store.Asset{ProjectID: task.ProjectID, Stage: task.Stage,
 			Type: spec.Kind, Value: spec.Value,
 			Detail: "v9.5.0 E1 引擎写回（task=" + task.ID + "，来源=" + spec.Source + "）",
 			ScopeStatus: "shadow_pending", ScopeEvidence: "引擎采集登记——范围判定待人工/授权流程确认",
@@ -341,18 +339,22 @@ func (e *strategyEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*Engine
 	if task.Gateway == nil {
 		return nil, errNoGateway
 	}
+	// v10.0.1（P0-04）：缺少矩阵单元载荷必须 BLOCKED（空载假成功修复）。
 	if task.Payload == nil || len(task.Payload.Cells) == 0 {
-		return gatewayExecuteSteps(task.Gateway, e.Name(), task.ID, plan)
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "EMPTY_PAYLOAD(缺少覆盖矩阵载荷——测试矩阵无从生成)", Summary: "任务被阻断"}, nil
 	}
 	res := &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "succeeded"}
 	// v9.5.0（方案 V1.0 §3.3 E2）：CoverageCell 写回 + 下游 E3 任务生成（依赖契约）。
 	// v9.5.2（方案 V1.0 §7.4 C2）：下游任务指纹纯语义（不含 task.ID——回环重生成不重复）；
 	// 生成前与活跃子任务判重（DAG-03 在引擎写回路径的承载）。
 	o := task.Gateway.o
-	existingSubs, _ := o.store.ListSubtasks(task.ProjectID)
+	// v10.0.1（P1-03）：领域读写统一经 DomainRepository。
+	repo2 := o.DomainRepo()
+	existingSubs, _ := repo2.ListSubtasks(task.ProjectID)
 	fpIdx := subtaskFingerprintIndex(existingSubs)
 	for _, spec := range task.Payload.Cells {
-		if _, err := o.store.UpsertCoverage(&store.CoverageEntry{ProjectID: task.ProjectID,
+		if _, err := repo2.UpsertCoverage(&store.CoverageEntry{ProjectID: task.ProjectID,
 			Stage: task.Stage, Endpoint: spec.Endpoint, VulnClass: spec.VulnClass,
 			Status: "needs_follow_up", Notes: "v9.5.0 E2 矩阵生成（task=" + task.ID + "，待测）",
 			IdentityRef: spec.IdentityRef}); err != nil {
@@ -367,7 +369,7 @@ func (e *strategyEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*Engine
 		if _, dup := fpIdx[fp]; dup {
 			continue // C2：重复矩阵提交不生成重复下游任务
 		}
-		sid, serr := o.store.AddSubtask(&store.Subtask{ProjectID: task.ProjectID, Stage: "s4",
+		sid, serr := repo2.AddSubtask(&store.Subtask{ProjectID: task.ProjectID, Stage: "s4",
 			Title: title, Detail: detail, Status: "created", Fingerprint: fp})
 		if serr == nil {
 			res.ChildTaskIDs = append(res.ChildTaskIDs, sid)
@@ -436,47 +438,102 @@ func (e *verificationEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*En
 	if task.Gateway == nil {
 		return nil, errNoGateway
 	}
+	// v10.0.2（P0-05）：缺少 Action Payload 必须 BLOCKED——授权判断不等于真实执行，
+	// 禁止通过 gatewayExecuteSteps 返回 succeeded（空载假成功根除）。
 	if task.Payload == nil || task.Payload.Action == nil {
-		return gatewayExecuteSteps(task.Gateway, e.Name(), task.ID, plan)
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "EMPTY_PAYLOAD(缺少动作载荷——E3 无真实执行对象)", Summary: "任务被阻断"}, nil
 	}
-	// v9.5.0（方案 V1.0 §3.3 E3）：获准动作经 Gateway 执行 → 观察解析 → 领域写回。
 	o := task.Gateway.o
 	act := task.Payload.Action
-	res, _ := gatewayExecuteSteps(task.Gateway, e.Name(), task.ID,
-		&ExecutionPlan{Engine: e.Name(), Stage: task.Stage, Steps: []string{act.Command}})
-	if res.Status != "succeeded" {
-		return res, nil
+	// v10.0.2（P0-02/P0-05）：统一 ActionRequest——PEP 审批 + Permit 签发 + 执行前原子消费
+	//（引擎动作与命令通道同一治理链；摘要服务端权威绑定）。
+	p, gerr := o.store.GetProject(task.ProjectID)
+	if gerr != nil {
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "PROJECT_MISSING(" + truncateText(gerr.Error(), 80) + ")"}, nil
 	}
-	// 观察解析：真实执行获准命令（Gateway ALLOW 后）→ stdout 含阳性标记 → 疑似候选。
-	// v9.6.1（方案 V1.0 §6.4 W2）：沙箱已装配时动作经 SandboxRunner 隔离执行（生产模式
-	// 不留本地 Bash 旁路）；开发模式（未装配）走 LocalExecutor 渐进迁移口径。
-	var obsOut string
-	if o.sandbox != nil {
-		if h, perr := o.sandbox.Prepare(context.Background(), task.ID, task.ProjectID); perr == nil {
-			stdout, _, _, rerr := h.Run(context.Background(), []string{"/bin/bash", "-c", act.Command})
-			if rerr == nil {
-				obsOut = stdout
-			}
-			_ = h.Destroy(context.Background())
-		} else {
-			res.Status = "blocked"
-			res.ReasonCode = "SANDBOX_PREPARE_FAILED(" + truncateText(perr.Error(), 100) + ")"
-			return res, nil
-		}
-	} else {
-		runRes, rerr := o.exec.Run(context.Background(), task.ProjectID, act.Command, 30)
-		if rerr == nil && runRes != nil {
-			obsOut = runRes.Stdout
-		}
+	// v10.0.2（P0-02）：治理门（范围/执行档/ROE）先于 PEP——原 gateway.Authorize 内联门
+	// 在重构后必须保留（修复指令：不允许绕过 Scope/ROE 校验的引擎动作）。
+	if msg := o.governanceGates(p, task.Stage, act.Command, "engine-gateway", false); msg != "" {
+		_, _ = o.DomainRepo().AppendAudit(auditEventByGate(task.ProjectID, task.ID, "engine", act.Command,
+			"DENY", "DENY_BY_GATE("+truncateText(msg, 120)+")"))
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "denied",
+			ReasonCode: "DENY_BY_GATE(" + truncateText(msg, 160) + ")",
+			Summary:    "引擎动作被治理门拒绝（ENG-06：DENY 不得报告成功）"}, nil
+	}
+	actReq := o.buildActionRequest(p, task.Stage, "engine_verification", act.Command, o.exec.ClassifyRisk(act.Command))
+	actReq.TaskID = task.ID
+	actReq.ActionID = task.ID
+	// v10.0.2（P0-02 #12/P1-03）：结局审计——全结局带同一 CorrelationID（失败/拒绝/取消可追踪）。
+	auditOutcome := func(decision, reason string) {
+		_, _ = o.DomainRepo().AppendAudit(&store.AuditEventRecord{ProjectID: task.ProjectID,
+			TaskID: task.ID, EngineID: e.Name(), Action: act.Command, Decision: decision,
+			ReasonCode: reason, PolicyVersion: "v10.0.2", CorrelationID: actReq.CorrelationID,
+			Actor: "engine-verification"})
+	}
+	decision, permitID, perr := o.approver.RequestAction(taskCtx(task), &actReq)
+	if perr != nil {
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "PEP_FAILED(" + truncateText(perr.Error(), 120) + ")"}, nil
+	}
+	if decision != "approved" && decision != "auto-approved" {
+		auditOutcome("DENY", "DENY_BY_PEP(" + decision + ")")
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "denied",
+			ReasonCode: "DENY_BY_PEP(" + decision + ")", Summary: "引擎动作被治理链拒绝（ENG-06：DENY 不得报告成功）"}, nil
+	}
+	if errTxt := o.approver.ValidateAndConsumePermit(permitID, actReq.Digest()); errTxt != "" {
+		auditOutcome("DENY", "PERMIT_GATE")
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "PERMIT_GATE(" + truncateText(errTxt, 120) + ")"}, nil
+	}
+	// v10.0.2（P1-01）：红队卡配额执行时消费——失败即阻断（redteam 档高影响动作）。
+	if cerr := o.approver.ConsumeRTCardForExecution(task.ProjectID, act.Command, task.Stage, "engine_verification"); cerr != nil {
+		auditOutcome("DENY", "RT_QUOTA")
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "RT_QUOTA(" + truncateText(cerr.Error(), 120) + ")"}, nil
+	}
+	// 观察解析：真实执行获准命令（Permit 消费后）→ stdout 含阳性标记 → 疑似候选。
+	// 执行统一经 SandboxManager（生命周期/清理留痕/fail-closed）；上下文 taskCtx（Kill 级联可达）。
+	sbx := o.sandboxedExec(taskCtx(task), task.ProjectID, task.ID, act.Command, 30)
+	if sbx.err != nil && sbx.stdout == "" && ctxCancelled(taskCtx(task)) {
+		auditOutcome("STATE_CHANGE", "TASK_CANCELLED")
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "TASK_CANCELLED(任务上下文已取消——Kill 级联)"}, nil
+	}
+	obsOut := sbx.stdout
+	res := &EngineResult{Engine: e.Name(), TaskID: task.ID}
+	// v10.0.2（P0-05 #8）：结局区分——执行失败/退出非零/无输出/观察未命中不得一律 succeeded。
+	if sbx.err != nil {
+		auditOutcome("STATE_CHANGE", "EXEC_FAILED")
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "failed",
+			ReasonCode: "EXEC_FAILED(" + truncateText(sbx.err.Error(), 120) + ")",
+			Summary:    "执行基础设施失败——验证未完成，不得视为观察未命中"}, nil
+	}
+	if sbx.exit != 0 {
+		res.RefNotes = append(res.RefNotes, fmt.Sprintf("EXIT_NONZERO(%d)——命令运行但非零退出", sbx.exit))
+	}
+	if strings.TrimSpace(obsOut) == "" {
+		res.RefNotes = append(res.RefNotes, "NO_OUTPUT(命令无输出——观察不可判定)")
 	}
 	observedPositive := act.PositiveObs != "" && strings.Contains(obsOut, act.PositiveObs)
-	evID, _ := o.store.AddEvidence(&store.EvidenceRecord{ProjectID: task.ProjectID, Stage: task.Stage,
+	if act.PositiveObs != "" && !observedPositive {
+		res.RefNotes = append(res.RefNotes, "OBS_MISSED(观察未命中——不产生发现)")
+	}
+	// 证据/发现/覆盖写回统一经 DomainRepository；证据记录真实 stdout/stderr/exit。
+	repo3 := o.DomainRepo()
+	evID, evErr := repo3.AddEvidence(&store.EvidenceRecord{ProjectID: task.ProjectID, Stage: task.Stage,
 		Type: "command", Input: truncateText(act.Command, 200),
-		Output: truncateText("v9.5.0 E3 执行观察：positive="+boolStr(observedPositive)+" 输出="+obsOut, 800),
-		Risk:  o.exec.ClassifyRisk(act.Command), ApprovedBy: "engine-gateway"})
+		Output: truncateText(fmt.Sprintf("E3 执行观察：positive=%v exit=%d stdout=%s stderr=%s",
+			boolStr(observedPositive), sbx.exit, obsOut, sbx.stderr), 800),
+		Risk: o.exec.ClassifyRisk(act.Command), ApprovedBy: "engine-gateway", CorrelationID: actReq.CorrelationID})
+	if evErr != nil {
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "EVIDENCE_WRITE_FAILED(" + truncateText(evErr.Error(), 100) + ")"}, nil
+	}
 	res.EvidenceRefs = append(res.EvidenceRefs, evID)
 	if observedPositive {
-		fid, ferr := o.store.AddFinding(&store.Finding{ProjectID: task.ProjectID, Stage: task.Stage,
+		fid, ferr := repo3.AddFinding(&store.Finding{ProjectID: task.ProjectID, Stage: task.Stage,
 			Title: act.Name, Severity: "中", Detail: "E3 观察命中阳性标记 " + act.PositiveObs + "（候选待确证四件套）",
 			Confidence: "疑似", EvidenceIDs: []string{evID}})
 		if ferr == nil {
@@ -484,16 +541,16 @@ func (e *verificationEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*En
 		}
 	}
 	if act.CoverageEndpoint != "" {
-		if _, uerr := o.store.UpsertCoverage(&store.CoverageEntry{ProjectID: task.ProjectID,
+		if _, uerr := repo3.UpsertCoverage(&store.CoverageEntry{ProjectID: task.ProjectID,
 			Stage: task.Stage, Endpoint: act.CoverageEndpoint, VulnClass: act.VulnClass,
 			Status: "needs_follow_up",
 			Notes: "ENG-03 观察留痕：positive=" + boolStr(observedPositive) + "（evidence=" + evID + "）"}); uerr == nil {
 			res.CoverageUpdates++
 		}
 	}
+	res.Status = "succeeded"
 	res.Summary = fmt.Sprintf("E3 动作执行完成：观察 positive=%v，证据=%s，覆盖更新=%d", observedPositive, evID, res.CoverageUpdates)
-	// v9.6.2（方案 V1.0 §3.5 V1）：Execute 尾部内容级自校验——EvidenceRefs 存在性
-	//（ENG-08 生产消费挂接；伪造引用不得存活于 succeeded 结果）。
+	// v9.6.2（方案 V1.0 §3.5 V1）：Execute 尾部内容级自校验——EvidenceRefs 存在性。
 	if issues := o.validateEvidenceRefs(task.ProjectID, res.EvidenceRefs); len(issues) > 0 {
 		res.Status = "blocked"
 		res.ReasonCode = "SELF_VALIDATE_FAILED(" + truncateText(strings.Join(issues, "；"), 140) + ")"
@@ -532,13 +589,16 @@ func (e *attackPathEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*Engi
 	if task.Gateway == nil {
 		return nil, errNoGateway
 	}
+	// v10.0.1（P0-04）：缺少确证发现引用必须 BLOCKED（攻击图无从构建）。
 	if task.Payload == nil || len(task.Payload.FindingRefs) == 0 {
-		return gatewayExecuteSteps(task.Gateway, e.Name(), task.ID, plan)
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "EMPTY_PAYLOAD(缺少确证发现引用——攻击路径无从分析)", Summary: "任务被阻断"}, nil
 	}
 	// v9.5.0（方案 V1.0 §3.3 E4）：只消费已确证 Finding——引用不存在或非确证 → BLOCKED
 	// + 缺失前置清单（ENG-04：不得执行影响动作）。
 	o := task.Gateway.o
-	fs, _ := o.store.ListFindings(task.ProjectID)
+	// v10.0.2（P1-02）：领域读经 DomainRepository。
+	fs, _ := o.DomainRepo().ListFindings(task.ProjectID)
 	byID := map[string]*store.Finding{}
 	for _, f := range fs {
 		byID[f.ID] = f
@@ -571,21 +631,33 @@ func (e *attackPathEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*Engi
 		im := store.AttackNode{ID: "n-imp-" + strings.TrimPrefix(f.ID, "F-"), Kind: "impact",
 			Label: "影响面（rank=" + fmt.Sprint(f.ImpactRank) + "）"}
 		nodes = append(nodes, fn, im)
+		// v10.0.2（P0-06）：每条边带来源依据（发现→其证据引用，可追溯）。
+		evSrc := "finding:" + f.ID
+		if len(f.EvidenceIDs) > 0 {
+			evSrc = "finding:" + f.ID + ";evidence:" + strings.Join(f.EvidenceIDs, ",")
+		}
 		for _, p := range f.Primitives {
-			edges = append(edges, store.AttackEdge{From: fn.ID, To: im.ID, Kind: "primitive-grant:" + p})
+			edge := store.AttackEdge{From: fn.ID, To: im.ID, Kind: "primitive-grant:" + p, Source: evSrc}
+			if len(f.EvidenceIDs) > 0 {
+				edge.EvidenceRef = f.EvidenceIDs[0]
+			}
+			edges = append(edges, edge)
 		}
 		if len(f.Primitives) == 0 {
-			edges = append(edges, store.AttackEdge{From: fn.ID, To: im.ID, Kind: "auth-boundary"})
+			edges = append(edges, store.AttackEdge{From: fn.ID, To: im.ID, Kind: "auth-boundary",
+				Source: evSrc})
 		}
 		srcRefs = append(srcRefs, f.ID)
 	}
-	agID, aerr := o.store.AddAttackGraph(&store.AttackGraphRecord{ProjectID: task.ProjectID,
+	// v10.0.1（P1-03）：攻击图/证据写回统一经 DomainRepository。
+	repo4 := o.DomainRepo()
+	agID, aerr := repo4.SaveAttackGraph(&store.AttackGraphRecord{ProjectID: task.ProjectID,
 		Nodes: nodes, Edges: edges, SourceFindings: srcRefs, CreatedByTask: task.ID})
 	if aerr != nil {
 		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
 			ReasonCode: "ATTACK_GRAPH_WRITEBACK_FAILED(" + truncateText(aerr.Error(), 100) + ")"}, nil
 	}
-	evID, _ := o.store.AddEvidence(&store.EvidenceRecord{ProjectID: task.ProjectID, Stage: task.Stage,
+	evID, _ := repo4.AddEvidence(&store.EvidenceRecord{ProjectID: task.ProjectID, Stage: task.Stage,
 		Type: "finding", Input: "attack-graph " + agID,
 		Output: "E4 攻击路径构建（节点=" + fmt.Sprint(len(nodes)) + " 边=" + fmt.Sprint(len(edges)) + "）",
 		Risk:   "L0", ApprovedBy: "engine-gateway"}) // E4 攻击图构建本身 L0（台账操作非外部动作）
@@ -624,22 +696,28 @@ func (e *reportingEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*Engin
 	if task.Gateway == nil {
 		return nil, errNoGateway
 	}
-	res, _ := gatewayExecuteSteps(task.Gateway, e.Name(), task.ID, plan)
-	if res.Status != "succeeded" {
-		return res, nil
-	}
+	// v10.0.2（P0-02）：E5 报告生成为账本聚合操作（读领域对象+写交付物，非外部动作），
+	// 不经动作 PEP；governanceGates 在阶段入口已强制。gatewayExecuteSteps 已删除。
+	_ = plan
 	// v9.5.0（方案 V1.0 §3.3 E5）：报告统计快照——数字全部来自事实源结构化查询（可追溯）；
 	// 报告证据引用存在性校验（伪造引用 → 失败，ENG-05）。
 	o := task.Gateway.o
 	metrics := o.engineMetrics(task.ProjectID)
+	res := &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "succeeded"}
 	res.Metrics = &metrics
-	if refs := task.Payload.ReportEvidenceRefs; len(refs) > 0 {
-		if issues := o.validateEvidenceRefs(task.ProjectID, refs); len(issues) > 0 {
-			return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
-				ReasonCode: "EVIDENCE_REFS_INVALID(" + truncateText(strings.Join(issues, "；"), 160) + ")",
-				Metrics:    &metrics, Summary: "报告证据引用校验失败——数字与引用不可追溯即不得交付"}, nil
+	// BUG-V101-015 修复（v10.1.0 全流程验证，P0——baseline-1 首个抵达 S8 任务图消费
+	// 即整进程崩溃 crash loop）：payloadFromLabels 无 s8 分支 → s8 节点 Payload 恒为
+	// nil → 此处直接解引用 task.Payload → SIGSEGV。补齐与其余四引擎一致的 nil 守卫
+	// （engines.go:276/343/443/593 同模式）：无 Payload 即无证据引用要求，账本聚合照常。
+	if task.Payload != nil {
+		if refs := task.Payload.ReportEvidenceRefs; len(refs) > 0 {
+			if issues := o.validateEvidenceRefs(task.ProjectID, refs); len(issues) > 0 {
+				return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+					ReasonCode: "EVIDENCE_REFS_INVALID(" + truncateText(strings.Join(issues, "；"), 160) + ")",
+					Metrics:    &metrics, Summary: "报告证据引用校验失败——数字与引用不可追溯即不得交付"}, nil
+			}
+			res.EvidenceRefs = append(res.EvidenceRefs, refs...)
 		}
-		res.EvidenceRefs = append(res.EvidenceRefs, refs...)
 	}
 	res.Summary = fmt.Sprintf("E5 报告统计快照：发现 %d（确证 %d/疑似 %d）覆盖 %d 资产 %d 证据 %d——数字来自结构化查询",
 		metrics.FindingsTotal, metrics.FindingsConfirmed, metrics.FindingsSuspect,
@@ -674,7 +752,7 @@ func (e *reportingEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*Engin
 	if eps, eerr := o.store.ListEndpointRecords(task.ProjectID); eerr == nil {
 		report["endpoints"] = len(eps)
 	}
-	if ags, aerr := o.store.ListAttackGraphs(task.ProjectID); aerr == nil {
+	if ags, aerr := o.DomainRepo().ListAttackGraphs(task.ProjectID); aerr == nil {
 		report["attack_graphs"] = len(ags)
 	}
 	if jb, merr := json.MarshalIndent(report, "", "  "); merr == nil {
@@ -685,7 +763,57 @@ func (e *reportingEngine) Execute(task *EngineTask, plan *ExecutionPlan) (*Engin
 		}
 		res.RefNotes = append(res.RefNotes, "Report: deliverables/report-engine.json")
 	}
+	// v10.0.2（P0-06）：正式 S8 Markdown 报告——由真实领域对象数据驱动生成
+	//（漏洞明细/证据引用/风险分布/资产统计/修复建议），失败返回失败状态；
+	// 不得只生成 report-engine.json 就宣称 S8 正式报告完成。
+	md := o.buildS8ReportMarkdown(task, &metrics)
+	if _, werr := o.exec.WriteFile(task.ProjectID, "deliverables/report-engine.md", md); werr != nil {
+		return &EngineResult{Engine: e.Name(), TaskID: task.ID, Status: "blocked",
+			ReasonCode: "S8_REPORT_WRITEBACK_FAILED(" + truncateText(werr.Error(), 100) + ")",
+			Metrics:    &metrics, Summary: "S8 正式报告落盘失败——不得标记成功"}, nil
+	}
+	res.RefNotes = append(res.RefNotes, "S8: deliverables/report-engine.md")
 	return res, nil
+}
+
+// buildS8ReportMarkdown v10.0.2（P0-06）：数据驱动 S8 报告——数字全部来自结构化查询，
+// 每条发现引用证据 ID（可追溯），失败/缺数如实呈现。
+func (o *Orchestrator) buildS8ReportMarkdown(task *EngineTask, m *EngineMetrics) string {
+	var b strings.Builder
+	p, _ := o.store.GetProject(task.ProjectID)
+	b.WriteString("# 渗透测试报告（S8 正式报告 · 引擎数据驱动）\n\n")
+	b.WriteString("> 本报告由 E5 报告引擎从领域事实源结构化生成；数字与证据引用可追溯。\n\n")
+	fmt.Fprintf(&b, "- 项目: %s\n- 目标: %s\n- 执行档: %s\n- 报告生成: %s\n\n",
+		task.ProjectID, p.Target, p.ExecutionProfile, time.Now().Format("2006-01-02 15:04:05"))
+	b.WriteString("## 一、统计摘要\n\n")
+	fmt.Fprintf(&b, "| 指标 | 数量 |\n|---|---|\n| 发现总数 | %d |\n| 确证 | %d |\n| 疑似 | %d |\n| 资产 | %d |\n| 覆盖单元 | %d |\n| 证据 | %d |\n\n",
+		m.FindingsTotal, m.FindingsConfirmed, m.FindingsSuspect, m.AssetsTotal, m.CoverageUnits, m.EvidenceTotal)
+	b.WriteString("## 二、发现明细\n\n")
+	fs, ferr := o.DomainRepo().ListFindings(task.ProjectID)
+	if ferr != nil {
+		b.WriteString(fmt.Sprintf("> 发现读取失败（如实呈现）：%v\n\n", ferr))
+	} else if len(fs) == 0 {
+		b.WriteString("> 本项目无发现记录。\n\n")
+	} else {
+		for i, f := range fs {
+			fmt.Fprintf(&b, "### %d. [%s] %s\n\n", i+1, f.Severity, f.Title)
+			fmt.Fprintf(&b, "- 置信度: %s\n- 阶段: %s\n", f.Confidence, f.Stage)
+			if f.Detail != "" {
+				fmt.Fprintf(&b, "- 详情: %s\n", truncateText(f.Detail, 200))
+			}
+			if len(f.EvidenceIDs) > 0 {
+				fmt.Fprintf(&b, "- 证据引用: %s\n", strings.Join(f.EvidenceIDs, ", "))
+			}
+			b.WriteString("\n")
+		}
+	}
+	b.WriteString("## 三、证据对账\n\n")
+	b.WriteString(fmt.Sprintf("- 证据总数: %d（引用完整性经 ENG-08 自校验；伪造引用不得落盘）\n\n", m.EvidenceTotal))
+	b.WriteString("## 四、修复建议\n\n")
+	b.WriteString("- 高危确证项：按漏洞类别映射修复基线优先处置（注入→参数化查询；越权→服务端鉴权；弱口令→策略+MFA）。\n")
+	b.WriteString("- 疑似项：补充确证四件套（前置/POC/影响/反证）后再定级。\n")
+	b.WriteString("- 全部建议与数据可追溯；本报告不包含 S9 复测内容（按交付范围排除）。\n\n")
+	return b.String()
 }
 
 // engineMetrics 事实源结构化统计（E5 专用；与 keyFigures 同源口径）。
@@ -777,4 +905,9 @@ func (o *Orchestrator) validateEvidenceRefs(projectID string, refs []string) []s
 // liveProjectID 引擎任务→项目 ID（契约层经 Gateway 委托时使用项目身份）。
 func (o *Orchestrator) liveProjectID(task *EngineTask) string {
 	return task.ProjectID
+}
+
+// ctxCancelled v10.0.1（P0-04）：任务上下文是否已取消。
+func ctxCancelled(ctx context.Context) bool {
+	return ctx != nil && ctx.Err() != nil
 }

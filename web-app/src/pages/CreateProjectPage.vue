@@ -83,7 +83,7 @@
         <div class="guard-note">
           <b>审批矩阵</b>：L0 自动留痕 / L1·L2 按策略审批（全留痕）/ FORBIDDEN 拒绝 · 全程可一键熔断
         </div>
-        <button class="primary" style="width:100%;margin-top:12px;padding:9px" :disabled="!f.authorized || creating" @click="create">{{ creating ? '创建中…' : (f.authorized ? '创建项目并授权开工' : '请先勾选授权确认') }}</button>
+        <button class="primary lg" style="width:100%;margin-top:12px" :disabled="!f.authorized || creating" @click="create">{{ creating ? '创建中…' : (f.authorized ? '创建项目并授权开工' : '请先勾选授权确认') }}</button>
       </div>
     </div>
   </div>
@@ -171,7 +171,7 @@ input,select,textarea{width:100%}
 .row2 select{width:100%}
 .spec-row{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 2px}
 .spec-chip{border:1px solid var(--border);border-radius:var(--r-full,999px);padding:4px 12px;font-size:12px;cursor:pointer;color:var(--text2);white-space:nowrap;user-select:none}
-.spec-chip.on{border-color:var(--accent2);background:rgba(88,166,255,.10);color:var(--text)}
+.spec-chip.on{border-color:var(--accent2);background:var(--brand-tint);color:var(--text)}
 .checkline{display:flex;gap:7px;align-items:center;font-size:12.5px;margin:6px 0;color:var(--text2)}
 .checkline.auth-line{border:1px dashed var(--border);border-radius:8px;padding:8px 10px;margin-top:10px}
 .checkline.auth-line.ok{border-color:var(--green);background:rgba(63,185,80,.06)}

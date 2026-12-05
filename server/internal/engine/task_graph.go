@@ -55,6 +55,7 @@ type TaskNode struct {
 	IdentityKey string            // 共享身份会话键（DAG-06）
 	LeaseOwner  string            // 租约持有者
 	LeaseUntil  time.Time         // 租约到期
+	Attempt     int               // v10.0.2（P0-07）：执行/重试次数（崩溃恢复与退避依据，随租约持久化）
 	Labels      map[string]string // 条件触发标签（§7.4 条件触发扩展点）
 }
 
@@ -209,6 +210,7 @@ func (g *TaskGraph) Acquire(id, owner string, lease time.Duration) bool {
 	}
 	n.LeaseOwner = owner
 	n.LeaseUntil = now.Add(lease)
+	n.Attempt++
 	n.State = TaskRunning
 	return true
 }
@@ -299,7 +301,7 @@ func (g *TaskGraph) PersistSnapshot() []store.GraphNodeSnapshot {
 	out := make([]store.GraphNodeSnapshot, 0, len(g.nodes))
 	for _, n := range g.nodes {
 		snap := store.GraphNodeSnapshot{ID: n.ID, DependsOn: n.DependsOn, State: int(n.State),
-			IdentityKey: n.IdentityKey, LeaseOwner: n.LeaseOwner, Labels: n.Labels}
+			IdentityKey: n.IdentityKey, LeaseOwner: n.LeaseOwner, Attempt: n.Attempt, Labels: n.Labels}
 		if !n.LeaseUntil.IsZero() {
 			u := n.LeaseUntil
 			snap.LeaseUntil = &u
@@ -323,7 +325,7 @@ func (g *TaskGraph) RestoreFromSnapshot(nodes []store.GraphNodeSnapshot) {
 	defer g.mu.Unlock()
 	for _, ns := range nodes {
 		n := &TaskNode{ID: ns.ID, DependsOn: ns.DependsOn, State: TaskState(ns.State),
-			IdentityKey: ns.IdentityKey, LeaseOwner: ns.LeaseOwner, Labels: ns.Labels}
+			IdentityKey: ns.IdentityKey, LeaseOwner: ns.LeaseOwner, Attempt: ns.Attempt, Labels: ns.Labels}
 		if ns.LeaseUntil != nil {
 			n.LeaseUntil = *ns.LeaseUntil
 		}
@@ -343,6 +345,73 @@ func (g *TaskGraph) MarkFailed(id string) {
 	defer g.mu.Unlock()
 	if n, ok := g.nodes[id]; ok && n.State != TaskCancelled {
 		n.State = TaskFailed
+	}
+}
+
+// MarkBlocked v10.0.1（P0-03）：任务置 BLOCKED（等待审批/治理阻断）——不得错误降级为
+// FAILED（方案 §2.2：WAIT_APPROVAL 不得变成 FAILED）；Ready() 不再拾取，外部解除后重投。
+func (g *TaskGraph) MarkBlocked(id string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if n, ok := g.nodes[id]; ok && n.State != TaskCancelled && n.State != TaskSucceeded {
+		n.State = TaskBlocked
+	}
+}
+
+// StateCountsPublic v10.0.1（P1-05）：各状态任务计数（引擎运行投影用）。
+func (g *TaskGraph) StateCountsPublic() []struct {
+	State string
+	N     int
+} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	m := map[string]int{}
+	for _, n := range g.nodes {
+		m[n.State.String()]++
+	}
+	out := make([]struct {
+		State string
+		N     int
+	}, 0, len(m))
+	for st, n := range m {
+		out = append(out, struct {
+			State string
+			N     int
+		}{st, n})
+	}
+	return out
+}
+
+// SnapshotPublic v10.0.1（P1-05）：任务图拓扑投影（节点状态/依赖/租约/Ready）。
+func (g *TaskGraph) SnapshotPublic() map[string]any {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	nodes := []map[string]any{}
+	edges := []string{}
+	for id, n := range g.nodes {
+		nodes = append(nodes, map[string]any{
+			"id": id, "state": n.State.String(), "depends_on": n.DependsOn,
+			"lease_owner": n.LeaseOwner, "identity_key": n.IdentityKey,
+			"labels": n.Labels,
+		})
+	}
+	for from, tos := range g.edges {
+		for _, to := range tos {
+			edges = append(edges, from+"->"+to)
+		}
+	}
+	return map[string]any{"nodes": nodes, "edges": edges}
+}
+
+// ResetForRetry v10.0.1（P0-03）：失败任务有限重试——清租约回 READY（退避窗口由
+// 调度侧记账控制，图内不做时间窗）；超限重试不进入本方法。
+func (g *TaskGraph) ResetForRetry(id string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if n, ok := g.nodes[id]; ok && (n.State == TaskFailed || n.State == TaskRunning) {
+		n.State = TaskReady
+		n.LeaseOwner = ""
+		n.LeaseUntil = time.Time{} // Attempt 保留——重试次数跨轮累计（退避与上限依据）
 	}
 }
 

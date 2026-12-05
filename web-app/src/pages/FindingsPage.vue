@@ -7,10 +7,6 @@
       <div v-for="i in 5" :key="i" class="skeleton" style="height:40px;margin-bottom:8px"></div>
     </template>
     <template v-else>
-    <AppCard title="等级 × 置信度矩阵" :icon="ScatterChartIcon" style="margin-bottom:14px">
-      <AppChart v-if="matrixData.length" :option="matrixChart" height="200px" aria-label="等级与置信度矩阵堆叠柱状图" />
-      <div v-else class="empty">暂无漏洞数据</div>
-    </AppCard>
     <div class="f-toolbar" role="search" aria-label="漏洞筛选">
       <input v-model="q" class="f-search" type="search" placeholder="搜索标题/详情…" aria-label="搜索漏洞" />
       <select v-model="sevF" aria-label="按等级筛选">
@@ -27,11 +23,11 @@
 
     <!-- v5.3.6：漏洞名主行 + 折叠详情（默认全部收起）——折叠内：漏洞详细 / POC 展示 / 修复建议 -->
     <div v-if="!shown.length" class="empty f-card">{{ (projects.detail?.findings || []).length ? '当前筛选无匹配' : '暂无漏洞（record_finding 仅收录有证据支撑的漏洞）' }}</div>
-    <div v-for="f in shown" :key="f.id" class="f-card" :class="f.severity === '高' ? 'hot' : (f.severity === '中' ? 'mid' : '')">
+    <div v-for="f in shown" :key="f.id" class="f-card" :class="sevBase(f.severity) === '高' ? 'hot' : (sevBase(f.severity) === '中' ? 'mid' : '')">
       <div class="f-head" role="button" tabindex="0" :aria-expanded="!!open[f.id]"
            @click="open[f.id] = !open[f.id]" @keydown.enter="open[f.id] = !open[f.id]" @keydown.space.prevent="open[f.id] = !open[f.id]">
-        <span :class="'sev-' + f.severity">{{ f.severity }}</span>
-        <span class="conf-chip">{{ f.confidence || '待查' }}</span>
+        <span :class="'sev-' + sevBase(f.severity)">{{ f.severity }}</span>
+        <span class="conf-chip" :class="'conf-' + (f.confidence || '待查')">{{ f.confidence || '待查' }}</span>
         <b class="f-title">{{ f.title }}</b>
         <span v-if="f.cwe" class="cwe-badge">{{ f.cwe }}</span>
         <span v-if="f.impact_rank || f.access" class="queue-badge" :title="'利用队列标注：access=' + (f.access || '-') + '，impact_rank=' + (f.impact_rank || '-')">{{ f.impact_rank ? 'rank' + f.impact_rank : '队列' }}{{ f.access ? ' · ' + f.access : '' }}</span>
@@ -68,10 +64,9 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { BarChart3 as ScatterChartIcon } from 'lucide-vue-next'
 import AppCard from '../components/ui/AppCard.vue'
-import AppChart from '../components/ui/AppChart.vue'
 import { projects } from '../stores/projects.js'
+import { sevBase } from '../labels.js'
 
 // v8.4.0 T8：筛选状态持久化到 URL query——刷新/分享不丢
 function syncQuery() {
@@ -88,9 +83,7 @@ function initFromQuery() {
   if (p.get('conf')) confF.value = p.get('conf')
 }
 
-// P1（用户定向调整）：等级 × 置信度矩阵=堆叠柱状图（x=等级，柱内按置信度堆叠，聚焦「高危且确证」）
-const SEVS = ['高', '中', '低', '信息']
-const CONFS = ['确证', '疑似', '待查']
+// v10.1：等级 × 置信度矩阵卡已按验收决策移除（列表内徽章已承载等级/置信度信息）；SEV_ORDER/CONF_ORDER 供排序使用
 const SEV_ORDER = { '高': 4, '中': 3, '低': 2, '信息': 1 }
 const CONF_ORDER = { '确证': 3, '疑似': 2, '待查': 1 }
 const q = ref(''); const sevF = ref(''); const confF = ref(''); const sortKey = ref('')
@@ -102,7 +95,7 @@ const shown = computed(() => {
   let fs = projects.detail?.findings || []
   const kw = q.value.trim().toLowerCase()
   if (kw) fs = fs.filter(f => (f.title || '').toLowerCase().includes(kw) || (f.detail || '').toLowerCase().includes(kw))
-  if (sevF.value) fs = fs.filter(f => (f.severity || '信息') === sevF.value)
+  if (sevF.value) fs = fs.filter(f => sevBase(f.severity) === sevF.value)
   if (confF.value) fs = fs.filter(f => (f.confidence || '待查') === confF.value)
   if (sortKey.value) {
     const k = sortKey.value
@@ -112,39 +105,11 @@ const shown = computed(() => {
       return String(a[k] || '').localeCompare(String(b[k] || ''))
     })
   } else {
-    fs = [...fs].sort((a, b) => (SEV_ORDER[b.severity || '信息'] - SEV_ORDER[a.severity || '信息']) ||
+    fs = [...fs].sort((a, b) => (SEV_ORDER[sevBase(b.severity) || '信息'] - SEV_ORDER[sevBase(a.severity) || '信息']) ||
       (CONF_ORDER[b.confidence || '待查'] - CONF_ORDER[a.confidence || '待查']) ||
       String(a.title).localeCompare(String(b.title)))
   }
   return fs
-})
-const matrixData = computed(() => {
-  const fs = projects.detail?.findings || []
-  return fs.map(f => ({ sevs: f.severity || '信息', conf: f.confidence || '待查' }))
-})
-const CONF_COLORS = { 确证: '#f85149', 疑似: '#d29922', 待查: '#58a6ff' }
-const matrixChart = computed(() => {
-  if (!matrixData.value.length) return null
-  const counts = {}
-  for (const d of matrixData.value) {
-    const k = d.sevs + '|' + d.conf
-    counts[k] = (counts[k] || 0) + 1
-  }
-  const series = CONFS.map((c, ci) => ({
-    name: c, type: 'bar', stack: 'total', barWidth: 34,
-    itemStyle: { color: CONF_COLORS[c], borderRadius: ci === CONFS.length - 1 ? [4, 4, 0, 0] : 0 },
-    emphasis: { focus: 'series' },
-    data: SEVS.map(s => counts[`${s}|${c}`] || 0),
-  }))
-  return {
-    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: ps =>
-      `${ps[0].name}（共 ${ps.reduce((a, p) => a + p.value, 0)} 条）：` + ps.filter(p => p.value).map(p => `${p.seriesName} ${p.value}`).join(' / ') },
-    legend: { bottom: 0, icon: 'circle', itemWidth: 8, textStyle: { fontSize: 11 } },
-    grid: { left: 40, right: 20, top: 22, bottom: 36 },
-    xAxis: { type: 'category', data: SEVS, axisTick: { show: false }, axisLabel: { fontSize: 12 } },
-    yAxis: { type: 'value', minInterval: 1, axisLabel: { fontSize: 10 }, splitLine: { lineStyle: { opacity: .25 } } },
-    series,
-  }
 })
 
 onMounted(() => { if (projects.currentId && !projects.detail) projects.select(projects.currentId) })
@@ -224,6 +189,9 @@ function parseBurp(ev) {
 .f-title{word-break:break-all;min-width:200px}
 .f-chev{color:var(--muted);font-size:13px}
 .conf-chip{padding:1px 7px;border:1px solid var(--border);border-radius:4px;font-size:11px;color:var(--text2)}
+.conf-chip.conf-确证{color:var(--state-danger);border-color:var(--danger)}
+.conf-chip.conf-疑似{color:var(--state-run);border-color:var(--gold)}
+.conf-chip.conf-待查{color:var(--state-info);border-color:var(--info)}
 .f-body{border-top:1px solid var(--border);padding:10px 14px;display:flex;flex-direction:column;gap:12px}
 .f-sec-label{font-size:11px;color:var(--muted);margin-bottom:5px;letter-spacing:.5px}
 .f-detail{white-space:pre-wrap;word-break:break-all;color:var(--text);line-height:1.6;font-size:13px}
@@ -233,8 +201,8 @@ function parseBurp(ev) {
 .burp-pair{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--bg)}
 .burp-head{padding:5px 10px;font-size:11px;color:var(--muted);background:var(--bg3);border-bottom:1px solid var(--border)}
 .burp-block pre{margin:0;padding:8px 10px;font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-all;max-height:220px;overflow-y:auto}
-.burp-block.req pre{color:#9ece6a;border-left:3px solid #9ece6a}
-.burp-block.resp pre{color:#7aa2f7;border-left:3px solid #7aa2f7}
+.burp-block.req pre{color:var(--green);border-left:3px solid var(--green)}
+.burp-block.resp pre{color:var(--info);border-left:3px solid var(--info)}
 .burp-label{padding:3px 10px;font-size:10.5px;color:var(--muted);border-top:1px dashed var(--border)}
 .burp-block.req .burp-label{border-top:none}
 

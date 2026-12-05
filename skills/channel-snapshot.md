@@ -40,10 +40,9 @@ curl -sS -m 20 -b evidence/channel-snapshot-<ts>/cookie.jar \
 
 ## v4.8 M6 工具通道兼容性声明
 
-> 口径（loop-core v4.8 纪律 3）：先 probe 后 batch——每个外部工具对目标首次使用前先用小样本探针确认可用性，探针被拦/挂起先切适配通道再批量；探针结果写入交付物工具声明小节。各工具在「挑战型 WAF / 封闭站」下的可用性与适配通道：
+> 通用工具通道、挑战态假阴性与适配方式统一见 `load_skill tool-channels`；本技能只保留专属差异。
 
 - channel-snapshot.py：适配通道本体（挑战态提取/复放）——挑战型 WAF/封闭站下始终可用，且是本清单其它工具的适配通道来源。
-- curl：低频手工请求始终可用——也是挑战态复放的最小工具（channel-snapshot 快照 cookie/UA 复放）；禁用它做大批量枚举。
 - channel-heartbeat.py：空闲期周期性 dump-dom 基线自检（字节判定状态机）——挑战型 WAF/封闭站下可用；判定 degraded/down 时先 channel-snapshot 重放或重建会话，勿沿用旧通道结论。
 
 ## v4.8 W5 出口池/农场衔接增补（会话状态分片）

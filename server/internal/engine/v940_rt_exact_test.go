@@ -19,13 +19,15 @@ import (
 func rtCardHelper(t *testing.T, o *Orchestrator, p *store.Project, mutate func(*store.RedTeamTask)) string {
 	t.Helper()
 	got := o.dispatch(context.Background(), p, "s6", mkCall("record_rt_card",
-		`{"category":"lateral","target":"10.0.0.0/24","action_digest":"lat-digest-1",
-		  "max_impact":"只读枚举","reason":"横向授权任务"}`))
+		`{"category":"lateral","target":"10.0.0.0/24","max_impact":"只读枚举","reason":"横向授权任务"}`))
 	if strings.Contains(got, "错误") {
 		t.Fatalf("建卡应成功: %s", truncateText(got, 240))
 	}
 	tasks, _ := o.store.ListRedTeamTasks(p.ID)
 	card := tasks[len(tasks)-1]
+	// v10.0.1（P1-02）：LLM 申报摘要不再入卡——摘要绑定由后端 ActionRequest 计算；
+	// 本组测试锁定"卡绑定摘要≠请求摘要即拒"的执行校验，摘要为测试预置值。
+	card.ActionDigest = "lat-digest-1"
 	card.MaxExecutionCount = 2 // 默认两次动作余量（集成场景多次 Request）
 	if mutate != nil {
 		mutate(card)

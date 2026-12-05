@@ -8,7 +8,7 @@
     <template v-else>
       <div class="card">
         <div v-if="err" style="color:var(--gold);font-size:12.5px;margin-bottom:8px">{{ err }}</div>
-        <table v-if="rows.length" class="grid">
+        <div class="table-wrap"><table v-if="rows.length" class="grid">
           <thead>
             <tr><th>名称</th><th>状态</th><th>类型</th><th>角色</th><th>租户/目标</th><th>凭据引用</th><th>来源</th><th>获取时间</th><th>到期</th></tr>
           </thead>
@@ -25,8 +25,8 @@
               <td style="font-size:11.5px" :style="{color: r.expires_at ? 'var(--gold)' : 'var(--muted)'}">{{ r.expires_at || '不过期' }}</td>
             </tr>
           </tbody>
-        </table>
-        <p v-else style="color:var(--muted);font-size:12.5px;margin:4px 0">暂无身份记录——智能体获取凭据/登录成功后自动登记（credential_ref 仅存引用，不落明文）。</p>
+        </table></div>
+        <p v-if="!rows.length" style="color:var(--muted);font-size:12.5px;margin:4px 0">暂无身份记录——智能体获取凭据/登录成功后自动登记（credential_ref 仅存引用，不落明文）。</p>
       </div>
     </template>
   </div>

@@ -88,21 +88,21 @@ defineExpose({ reload: load })
 .stats-row{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
 .stat{background:var(--bg3);border:1px solid var(--border);border-radius:6px;padding:4px 10px;text-align:center;min-width:58px}
 .stat .num{font-size:15px;font-weight:700;color:var(--text)}
-.stat .num.ok{color:#3fb96f}.stat .num.bad{color:#e05252}
+.stat .num.ok{color:var(--green)}.stat .num.bad{color:var(--red)}
 .stat .lab{font-size:10px;color:var(--muted)}
 .pr-card{border:1px solid var(--border);border-radius:6px;padding:7px 9px;margin-bottom:7px;background:var(--bg3)}
 .pr-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .pr-id{font-weight:700;font-size:12px;color:var(--accent2)}
 .chip{font-size:10px;padding:1px 6px;border-radius:8px;background:var(--bg2);border:1px solid var(--border)}
-.chip.ok{color:#3fb96f;border-color:rgba(63,185,111,.4)}
-.chip.bad{color:#e05252;border-color:rgba(224,82,82,.4)}
-.chip.mid{color:#d29922;border-color:rgba(210,153,34,.4)}
+.chip.ok{color:var(--green);border-color:var(--green)}
+.chip.bad{color:var(--red);border-color:var(--red)}
+.chip.mid{color:var(--gold);border-color:var(--gold)}
 .chip.kind{color:var(--accent)}
 .pr-stage{color:var(--muted)}
 .pr-time{margin-left:auto;font-size:10px;color:var(--muted)}
 .pr-why{font-size:12px;margin:4px 0 2px;white-space:pre-wrap}
 .pr-line{font-size:11px;color:var(--text2);margin:1px 0;word-break:break-all}
 .pr-line.reason{color:var(--text)}
-.pr-line.outcome{color:#3fb96f}
+.pr-line.outcome{color:var(--green)}
 .pr-rules{font-size:10px;color:var(--muted);margin-top:2px;word-break:break-all}
 </style>

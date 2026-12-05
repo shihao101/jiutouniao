@@ -7,7 +7,22 @@ import fs from 'node:fs';
 const BASE = process.env.E2E_BASE || 'http://localhost:8787';
 const TOKEN = process.env.E2E_TOKEN || '';
 const PROJ = process.env.E2E_PROJECT || '';
-const EXEC = process.env.E2E_EXEC || '/root/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome';
+// v10.0.2（CI-02）：浏览器路径自动探测（不依赖固定本机缓存路径）；E2E_EXEC 仍可显式覆盖。
+function detectChromium() {
+  if (process.env.E2E_EXEC) return process.env.E2E_EXEC;
+  /* fs 已顶层导入 */
+  const base = '/root/.cache/ms-playwright';
+  try {
+    for (const d of fs.readdirSync(base).sort().reverse()) {
+      for (const sub of ['chrome-linux64/chrome', 'chrome-linux/chrome']) {
+        const p = `${base}/${d}/${sub}`;
+        if (fs.existsSync(p)) return p;
+      }
+    }
+  } catch {}
+  return base;
+}
+const EXEC = detectChromium();
 if (!TOKEN) { console.error('FATAL: 缺 E2E_TOKEN'); process.exit(2); }
 
 const OUT = process.argv[2] || '/tmp/ui-e2e/run';
@@ -17,9 +32,15 @@ fs.mkdirSync('/tmp/ui-e2e', { recursive: true });
 
 const browser = await chromium.launch({ executablePath: EXEC, args: ['--no-sandbox'] });
 const summary = { pages: [], consoleErrors: [], pageErrors: [] };
+// v10.0.2（CI-02）：多视口响应式验证（1600/1280/1100/900/768/390）
+const VIEWPORTS = (process.env.E2E_VIEWPORTS || '1600x900').split(',').map(v => {
+  const [w, h] = v.split('x').map(Number);
+  return { width: w, height: h, tag: v };
+});
 let ri = 0;
 for (const theme of THEMES) {
-  const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  for (const vp of VIEWPORTS) {
+  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
   const page = await ctx.newPage();
   page.on('console', m => { if (m.type() === 'error') summary.consoleErrors.push(`[${theme}] ${page.url()} :: ${m.text()}`); });
   page.on('pageerror', e => summary.pageErrors.push(`[${theme}] ${page.url()} :: ${e.message}`));
@@ -35,11 +56,12 @@ for (const theme of THEMES) {
     await page.waitForTimeout(600);
     await page.evaluate(rr => { location.hash = '#' + rr }, r);
     await page.waitForTimeout(1100);
-    const file = `${OUT}-${theme}${r.replaceAll('/', '_')}.png`;
+    const file = `${OUT}-${theme}-${vp.tag}${r.replaceAll('/', '_')}.png`;
     await page.screenshot({ path: file });
     summary.pages.push({ theme, route: r, url: page.url() });
   }
   await ctx.close();
+  }
 }
 await browser.close();
 fs.writeFileSync(`${OUT}-summary.json`, JSON.stringify(summary, null, 2));

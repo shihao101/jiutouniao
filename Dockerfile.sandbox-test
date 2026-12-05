@@ -1,0 +1,10 @@
+# v10.0.1 P0-01（方案 §5.2）：SBX 容器级验收专用测试镜像——
+# 只需 bash/coreutils（ls/touch/mknod/sleep），与业务镜像解耦：
+# CI 先构建本镜像 → JT_SBX_TEST_IMAGE 指向它 → SBX 测试真实运行（缺失即 FAIL，不 SKIP 冒充 PASS）。
+FROM debian:stable-slim
+RUN apt-get update && apt-get install -y --no-install-recommends bash coreutils && rm -rf /var/lib/apt/lists/*
+# v10.0.3（BUG-001）：对齐生产镜像运行时身份（Dockerfile USER 1000:1000）——
+# SBX 验收镜像必须以与生产相同的 uid 1000 非 root 身份运行，否则验收的是错误场景。
+USER 1000:1000
+# 与生产镜像一致的入口语义（覆盖 ENTRYPOINT，SBX Runner 以 --entrypoint /bin/bash 驱动）
+CMD ["sleep", "infinity"]

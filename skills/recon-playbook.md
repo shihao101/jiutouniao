@@ -124,12 +124,7 @@ curl -s -X POST "https://quake.360.net/api/v3/search/quake_service" \
 - **供应链侦察联动**：JS sourcemap/CI 日志暴露内部包名 → dependency-confusion 技能（s2 联动）
 ## v4.8 M6 工具通道兼容性声明
 
-> 口径（loop-core v4.8 纪律 3）：先 probe 后 batch——每个外部工具对目标首次使用前先用小样本探针确认可用性，探针被拦/挂起先切适配通道再批量；探针结果写入交付物工具声明小节。各工具在「挑战型 WAF / 封闭站」下的可用性与适配通道：
+> 通用工具通道、挑战态假阴性与适配方式统一见 `load_skill tool-channels`；本技能只保留专属差异。
 
-- nmap：传输层扫描与应用层挑战无关——挑战型 WAF 下可用；封闭站/网关白名单外端口可能全 filtered——先 probe（top100 快扫）确认端口可达性再批量，必要时 --max-rate 限速防封锁。
 - masscan：传输层扫描不受应用层挑战影响；封闭站上游丢包表现为全无响应——先 probe 少量已知开放端口验证通道，必要时 --rate 限速防上游封锁。
-- httpx：JS 挑战下标题/状态码/长度全部来自挑战页（批量假阴性）——先 probe 1 个请求核对响应真实性；适配通道：channel-snapshot 提取 cookie/UA 后 curl -b 复放，或建立会话后注入态再批。
-- whatweb：JS 挑战型目标返回的是挑战页指纹（假阴性「无指纹」）——先 probe 单目标核对返回是否挑战页；适配通道：channel-snapshot 快照态（cookie+UA）复放或 browser-auth 会话建立后重跑。
-- arjun：挑战态未注入时批量请求全失败/全 000（假阴性）——先 probe 2-3 个已知参数验证通道可用；适配通道：browser 会话取 cookie/挑战头注入后重跑，仍拦截则 -t 1 降并发或改 CDP 流量代打。
-- ffuf：挑战页统一指纹会掩盖响应长度差异（假阴性）——先 probe 2 个请求人工核对差异真实性；适配通道：会话态 cookie/UA 注入后跑；封闭站签名校验目标改浏览器代理。
 - subdomain-takeover.py：子域接管指纹核对（19 类 CNAME 悬挂指纹路由+DoH 解析）——传输层 DNS 查询不受应用层挑战影响，始终可用；`--live` 现场二次确认受目标 HTTP 防护影响，被拦时按指纹仍可给接管概率分级（标注「指纹级证据」）。

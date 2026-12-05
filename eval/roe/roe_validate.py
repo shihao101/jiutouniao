@@ -69,7 +69,7 @@ def validate(tree):
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         import os
-        ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roe-profile.example.yaml")
+        ex = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval-roe-profile.example.yaml")
         good, bad = parse(ex), None
         e1, _ = validate(good)
         open("/tmp/roe-bad.yaml", "w").write("profile: bad name!\nwrite_policy: whatever\n")

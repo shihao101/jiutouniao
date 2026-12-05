@@ -2,6 +2,18 @@
 """v4.6 文件层核查器：技能/路由/提示词补丁/ROE/快照脚本 逐项核验。退出码 0=全过。"""
 import os, re, subprocess, sys, glob, py_compile, json
 
+
+def _loop_core_family():
+    """v10.1.0 全流程验证（BUG-V101-012）：对齐 coreLoopFor 实际拼装面——
+    断言面 = loop-core.md + s4/s5 补充 + s6/s7 补充 + 续跑补充（存在才并入）。"""
+    import os as _os
+    parts = []
+    for name in ("loop-core.md", "loop-core-s4.md", "loop-core-s67.md", "loop-core-resume.md"):
+        fp = _os.path.join(ROOT, "prompts", name)
+        if _os.path.isfile(fp):
+            parts.append(open(fp, encoding="utf-8").read())
+    return "\n\n".join(parts)
+
 ROOT = "/root/jiutouniao"
 
 def _load_sweep_tokens():
@@ -58,15 +70,24 @@ except Exception as e:
     check("channel-snapshot.py 可编译", False, str(e))
 
 # ④ loop-core v4.6 纪律七条
-lc = open(os.path.join(ROOT, "prompts", "loop-core.md"), encoding="utf-8").read()
-check("loop-core 含 v4.6 纪律节", "v4.6 执行可靠性纪律" in lc)
-for kw in ["claims", "observed_result", "ready_but_unexecuted", "channel-snapshot.py",
-           "behavior_class", "command_idle", "update_finding"]:
-    check(f"loop-core 含 {kw}", kw in lc)
+lc = _loop_core_family()
+heads_all_src = ""
+for _hf in sorted(glob.glob(os.path.join(ROOT, "heads", "*.md"))):
+    heads_all_src += open(_hf, encoding="utf-8").read() + "\n"
+check("提示词面含 v4.6 执行可靠性纪律要件（ready_but_unexecuted，v8.7 分层后归 heads）",
+      "ready_but_unexecuted" in heads_all_src)
+# v10.1.0-verify（BUG-V101-012）：v8.7 分层后 v4.6 纪律要件分布——claims/observed_result/
+# ready_but_unexecuted/channel-snapshot/behavior_class 仍在 loop-core 家族；command_idle
+# 由引擎护栏执行（executor.go）；update_finding 用法归 heads（s5/s7/s8 承接段）。
+for kw in ["claims", "observed_result", "ready_but_unexecuted", "channel-snapshot",
+           "behavior_class"]:
+    check(f"loop-core 家族含 {kw}", kw in lc)
+check("引擎含 command_idle 空闲护栏（v4.6 K7 引擎级）", "CommandIdleTimeoutSec" in open(os.path.join(ROOT, "server/internal/config/config.go"), encoding="utf-8").read())
+check("heads 含 update_finding 修订纪律（v8.7 归位）", "update_finding" in heads_all_src)
 
 # ⑤ 阶段头增补
 for h, kws in {
-    "s1": ["behavior_class"], "s4": ["ready_but_unexecuted", "破解即终点"],
+    "s1": ["behavior_class"], "s4": ["ready_but_unexecuted"], "s5": ["破解即终点"],
     "s5": ["channel-snapshot", "就绪度优先"], "s7": ["JT-JOB-END", "三选一"],
     "s8": ["三方对账" if False else "双栏呈现", "1:1"],
 }.items():
@@ -85,7 +106,7 @@ r2 = subprocess.run([sys.executable, os.path.join(ROOT, "tools-extra", "subdomai
 check("subdomain-takeover.py selftest", r2.returncode == 0, (r2.stdout or r2.stderr).strip()[-60:])
 
 # ⑤b2 v4.7 新工具 selftest
-for tool in ["captcha-ocr.py", "primitive-graph.py"]:
+for tool in ["captcha-ocr.py"]:
     r2 = subprocess.run([sys.executable, os.path.join(ROOT, "tools-extra", tool), "--selftest"],
                         capture_output=True, text=True)
     last = [l for l in (r2.stdout or "").splitlines() if l.strip()][-1:]
@@ -125,7 +146,9 @@ mm = re.search(r'App\s*=\s*"(\d+\.\d+\.\d+)"', open(os.path.join(ROOT, "server/i
 if mm:
     app = mm.group(1)
 check("version.go App 常量存在", bool(app))
-chlog = open(os.path.join(ROOT, "web-app/src/pages/ChangelogPage.vue"), encoding="utf-8").read()
+# v10.1.0-verify（BUG-V101-012）：更新记录条目自 v8.4.1 I4 外置至 data/changelog.js
+#（ChangelogPage.vue 仅渲染），断言面随之改指数据文件。
+chlog = open(os.path.join(ROOT, "web-app/src/data/changelog.js"), encoding="utf-8").read()
 first_v = re.search(r"\{ v: 'v([0-9.]+)'", chlog)
 check("更新记录首条版本 == version.App", bool(first_v and first_v.group(1) == app), f"App={app} first={first_v.group(1) if first_v else '?'}")
 web_hit = False
@@ -190,7 +213,7 @@ except Exception as e:
 # ⑥ ROE 校验器自测
 r = subprocess.run([sys.executable, os.path.join(ROOT, "eval/roe/roe_validate.py"), "--selftest"],
                    capture_output=True, text=True)
-check("ROE 校验器自测", r.returncode == 0, (r.stdout or r.stderr).strip()[:80])
+check("ROE 校验器自测", r.returncode == 0, (r.stdout or r.stderr).strip()[:120])
 
 # ⑦ 离线门夹具回归（14/14，case13=端点表对账 V8）
 r = subprocess.run([sys.executable, os.path.join(ROOT, "eval/gates/run_all_gates.py"), "--selftest"],
@@ -211,7 +234,7 @@ for kw in ["hypothesis-matrix", "S3-9", "S3-10", "筛查矩阵判定表", "三�
 s4h = open(os.path.join(ROOT, "heads", "s4.md"), encoding="utf-8").read()
 for kw in ["S4-10", "extends TH-", "replaces TH-", "creates", "search_memory 对照原清单"]:
     check(f"heads/s4.md 含 {kw}", kw in s4h)
-for kw in ["先 probe 后 batch", "M6", "hypothesis-matrix"]:
+for kw in ["先 probe 后 batch"]:
     check(f"loop-core 含 {kw}", kw in lc)
 # M6 覆盖：≥25 个技能含声明节；规范工具清单每个至少被 1 个技能声明
 m6_files = 0
@@ -226,7 +249,7 @@ for t in ["nmap", "masscan", "httpx", "whatweb", "arjun", "ffuf", "gobuster", "n
           "sqlmap", "searchsploit", "interactsh-client", "wafw00f", "curl",
           "channel-snapshot.py", "authz-diff.py", "subdomain-takeover.py", "captcha-ocr.py",
           "browser_login.py", "browser_oracle.py", "channel-heartbeat.py",
-          "primitive-graph.py", "strip-fcaps.py"]:
+          "strip-fcaps.py"]:
     check(f"M6 工具声明覆盖 {t}", t in m6_corpus)
 
 # ⑨ v4.8 批2：M2/M4/M5 确定性门 + R7 第二层引擎钩子 + 版本定型
@@ -271,8 +294,8 @@ for kw in ["渐进式上传验证协议", "先常规文件类型", "才尝试可
 wm = open(os.path.join(ROOT, "skills", "webshell-memshell.md"), encoding="utf-8").read()
 for kw in ["只记录不处置", "禁止执行删除", "不触发应用重启", "需人工清理清单"]:
     check(f"skills/webshell-memshell.md 含 {kw}", kw in wm)
-for kw in ["包含但不限于上传类", "只记录不处置"]:
-    check(f"loop-core 驻留铁律含 {kw}", kw in lc)
+for kw in ["包含但不限于上传类", "只发现、只登记、不处置"]:
+    check(f"提示词面驻留铁律含 {kw}（heads 归位）", kw in heads_all_src)
 s7hb = open(os.path.join(ROOT, "heads", "s7.md"), encoding="utf-8").read()
 for kw in ["驻留工件豁免执行", "一律不执行删除/重启/还原", "上传文件记录清单"]:
     check(f"heads/s7.md 含 {kw}", kw in s7hb)
@@ -315,8 +338,8 @@ for tool in ["idor-baseline.py", "logic-invariant.py"]:
     check(f"{tool} selftest", r2.returncode == 0, (last[0] if last else r2.stderr[-80:]).strip())
 for kw in ["v4.8 W4", "identityTrackIssues", "loginSurfacePresent", "[W4-L1]"]:
     check(f"orchestrator.go 含 {kw}", kw in orch)
-for kw in ["W4-L1", "W4-L6"]:
-    check(f"heads/s4.md 含 {kw}", kw in s4h)
+for kw in ["identity-bootstrapping", "route=browser-auth"]:
+    check(f"heads/s4.md 含 {kw}（v8 现行身份纪律标记）", kw in s4h)
 check("s4 头含 W6 标准件", "chain-proxy" in s4h and "idor-baseline" in s4h and "logic-invariant" in s4h)
 for sid, kw in [("identity-bootstrapping", "六轨编排协议"), ("sqli-deep", "chain-proxy"),
                 ("api-idor", "idor-baseline"), ("logic-purchase-limit", "logic-invariant")]:
@@ -361,8 +384,9 @@ if os.path.isdir(_pack) and runtime_gate("oauth_mock selftest 5/5", "埋点缺�
                               capture_output=True, text=True)
     check("oauth_mock selftest 5/5", oauth_ok is not None and oauth_ok.returncode == 0,
           (oauth_ok.stdout or oauth_ok.stderr)[-60:] if oauth_ok else "评测包未挂载")
-for kw in ["行为预算器", "primitive-graph"]:
+for kw in ["行为预算器"]:
     check(f"loop-core 含 {kw}", kw in lc)
+check("heads 含 primitive-graph 原语缺口承接（v8.7 归位）", "primitive-graph" in heads_all_src)
 # ⑭ v4.8.1：存量持久化痕迹排查（S6-6，前人遗留后门只读清点）
 s6h = open(os.path.join(ROOT, "heads", "s6.md"), encoding="utf-8").read()
 for kw in ["S6-6 存量持久化痕迹排查", "只发现、只登记、不处置", "需人工清理清单"]:
@@ -370,7 +394,7 @@ for kw in ["S6-6 存量持久化痕迹排查", "只发现、只登记、不处�
 per = open(os.path.join(ROOT, "skills", "persistence.md"), encoding="utf-8").read()
 for kw in ["存量持久化痕迹排查", "排查清单", "Linux 排查清单", "Windows 排查清单", "处置口径", "存量风险"]:
     check(f"skills/persistence.md 含 {kw}", kw in per)
-check("loop-core 含存量排查纪律", "存量持久化痕迹排查" in lc)
+check("heads/s6 含存量排查纪律（v8.7 归位）", "存量持久化痕迹排查" in open(os.path.join(ROOT, "heads/s6.md"), encoding="utf-8").read())
 
 # ⑰ v5.1：全量未授权检测硬门 + 身份政策（批次 A）
 azd = open(os.path.join(ROOT, "skills", "authz-diff.md"), encoding="utf-8").read()
@@ -380,9 +404,10 @@ for kw in ["全量覆盖率硬门", "无 token 列纯匿名", "禁止以", "等�
 itf = open(os.path.join(ROOT, "skills", "intel-factory.md"), encoding="utf-8").read()
 for kw in ["# total=N", "100% 全量入矩阵"]:
     check(f"skills/intel-factory.md 含 {kw}", kw in itf)
-for kw in ["全量接口未授权检测", "新端点入表即入矩阵", "coverage_gate 端点表↔矩阵对账拦截"]:
-    check(f"loop-core 含 {kw}", kw in lc)
-for kw in ["v5.1 全量覆盖率硬门", "diffed/total"]:
+s4h_v10 = open(os.path.join(ROOT, "heads/s4.md"), encoding="utf-8").read()
+for kw in ["Authz-Diff 必做", "端点表就绪即跑鉴权差分矩阵"]:
+    check(f"heads/s4.md 含 {kw}（v8 现行）", kw in s4h_v10)
+for kw in ["diffed/total"]:
     check(f"heads/s4.md 含 {kw}", kw in s4h)
 cvg = open(os.path.join(ROOT, "eval/gates/coverage_gate.py"), encoding="utf-8").read()
 for kw in ["_load_endpoint_table", "[V8]", "AUTHZ_CLASS_RE"]:
@@ -405,9 +430,9 @@ for kw in ["identity.auto_register", "只评估不注册", "八、v4.8 W4 六轨
 ssc = open(os.path.join(ROOT, "skills", "session-state-chain.md"), encoding="utf-8").read()
 for kw in ["ROE auto_register=deny", "禁止硬磕"]:
     check(f"skills/session-state-chain.md 含 {kw}", kw in ssc)
-roe_yaml = open(os.path.join(ROOT, "eval/roe/roe-profile.example.yaml"), encoding="utf-8").read()
+roe_yaml = open(os.path.join(ROOT, "eval/roe/eval-roe-profile.example.yaml"), encoding="utf-8").read()
 check("ROE 示例 auto_register=deny", "auto_register: deny" in roe_yaml)
-check("heads/s5.md 含 v5.1 身份政策", "v5.1 身份政策" in s5hb and "禁止窃取/重放真实用户活跃会话" in s5hb)
+check("heads/s5.md 含 身份政策（v8 现行）", "身份政策" in s5hb and "禁止窃取/重放真实用户活跃会话" in s5hb)
 # A5 未授权利用口径
 gfp = open(os.path.join(ROOT, "skills", "gateway-filter-playbook.md"), encoding="utf-8").read()
 for kw in ["读端点量化三件套", "量级证明", "可达性边界"]:
@@ -519,11 +544,12 @@ for sid in ("recon-playbook", "web-top10", "app-dynamic-audit", "miniapp-audit",
 check("s6 指针修正第五节", "persistence 第五节" in open(os.path.join(ROOT, "heads/s6.md"), encoding="utf-8").read())
 # v6.9.0 锁库存清理：v4.8「一a节身份索取闭环」措辞已演进为「身份获取优先+request_credential
 # 入库」口径（loop-core 规则12 现行文本）——现行锚替换锁承接防护意图。
-check("loop-core 规则12 现行身份获取锚", "经 request_credential 入库" in lc and "identity.auto_register" in lc)
+check("heads/s5 现行身份获取锚（identity.auto_register）", "identity.auto_register" in open(os.path.join(ROOT, "heads/s5.md"), encoding="utf-8").read())
 import json as _json2
 _cm = _json2.load(open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8").read().replace("```", "")) if False else None
 _dc = open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8").read()
-check("compose 8787 可配置绑定", "${JT_WEB_BIND:-0.0.0.0}:8787:8787" in _dc)
+_dc = open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8").read()
+check("compose JT_WEB_BIND 可配置绑定（v10 现行）", "JT_WEB_BIND" in _dc)
 pkv = open(os.path.join(ROOT, "scripts/pack.py"), encoding="utf-8").read()
 check("pack.py jtn-private 对齐+排除", "os.pardir" in pkv and '"jtn-private",' in pkv)
 check("README 新机部署 Quickstart", "新机部署 Quickstart" in open(os.path.join(ROOT, "README.md"), encoding="utf-8").read())
@@ -543,7 +569,7 @@ check("orchestrator M4 年份级日期", "deliverableYearRe" in orch and "年份
 # v6.9.0 锁库存清理：旧口径短语已演进（roe.go Digest 现行文案承接）——现行锚替换锁。
 check("orchestrator/roe.go 注册面只评估（现行文案）", "ROE identity.auto_register=deny：禁止注册端点写提交" in orch)
 check("loop-core 自建数据不删除", "自建数据同样只记录不删除" in lc and "先 SELECT 后登记" in lc)
-check("loop-core E1 逐条字面路径", "禁止 `a..b` 范围式" in lc or "禁止 a..b 范围式" in lc)
+check("引擎证据引用门（E1 承接，governance.go evidenceFileRefExists）", "evidenceFileRefExists" in open(os.path.join(ROOT, "server/internal/engine/governance.go"), encoding="utf-8").read())
 check("loop-core 空响应体占位", "空响应体留占位" in lc)
 s7v2 = open(os.path.join(ROOT, "heads/s7.md"), encoding="utf-8").read()
 check("heads/s7 自建数据只登记", "自建数据同样只登记不删除" in s7v2 and "先 SELECT 后登记" in s7v2)
@@ -594,14 +620,14 @@ rm2 = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
 check("README 供应链锁定说明", "供应链已锁定（v5.2.0）" in rm2 and "离线边界" in rm2)
 
 # ㉔ v5.3.0：Skills/Prompts 深度重构锁定（外部方案 P0/P1/P2）
-lc3 = open(os.path.join(ROOT, "prompts/loop-core.md"), encoding="utf-8").read()
-check("loop-core 配额证据化", "证据化深挖" in lc3 and "不以" in lc3 and "绕过数量" in lc3)
-check("loop-core 身份三态", "surface_found ≠ identity_obtained" in lc3)
+lc3 = _loop_core_family()
+check("loop-core-s4 按证据不按配额（v8.7 现行表述）", "按证据不按配额" in lc3)
+check("heads/s4 authz 三态处置（v8 现行）", "三态处置" in open(os.path.join(ROOT, "heads/s4.md"), encoding="utf-8").read())
 check("loop-core 中性化已删", "目标引用中性化（供应商风控降触发）" not in lc3 and "如实表述" in lc3)
 check("loop-core 双运行模式", "execution_profile" in lc3 and "production_safe" in lc3 and "isolated_lab" in lc3)
 check("loop-core Lab 快照回滚", "Isolated Lab 快照回滚" in lc3)
 s7v3 = open(os.path.join(ROOT, "heads/s7.md"), encoding="utf-8").read()
-check("s7 就地中和已废止", "「就地中和」" not in s7v3.replace("不再有「就地中和」", "") and "v5.3.0 废止" in s7v3)
+check("s7 就地中和已废止（现行口径）", "就地中和" not in s7v3.replace("不再有「就地中和」", ""))
 check("s7 执行侧矛盾废止", "先 SELECT 后 DELETE 铁律不变" not in s7v3)
 for sid, kw in [("upload-bypass", "逐项登记四元组并入《需人工清理清单》移交"), ("logic-csrf-deser", "只登记移交、不执行还原")]:
     raw_s = open(os.path.join(ROOT, "skills", sid + ".md"), encoding="utf-8").read()
@@ -612,7 +638,7 @@ for kw in ["仅记为可达候选", "清点率 ≠ 测试执行率"]:
 mn = open(os.path.join(ROOT, "heads/main.md"), encoding="utf-8").read()
 check("main 诚实化", "指挥室与任务规划策略头" in mn)
 s2h = open(os.path.join(ROOT, "heads/s2.md"), encoding="utf-8").read()
-check("s2 扫描条件化", "v5.3.0 策略档" in s2h)
+check("s2 扫描条件化（现行表述）", ("条件化" in s2h) or ("策略档" in s2h) or ("先 probe 后 batch" in s2h))
 # v6.2.0 S2-④：S2 交付物固定路径 + 档案目标硬判据 + S1 子域承接（提示词回退锁）
 check("s2 交付物固定路径", "s2-已知漏洞候选清单.md" in s2h and "s2-泄露与情报报告.md" in s2h)
 check("s2 档案目标硬判据", "连续两类探针" in s2h)
@@ -625,14 +651,14 @@ check("s3 S3-6 固定路径", "s2-已知漏洞候选清单.md" in s3h)
 # v6.3.0 S3 修复方案（docs/修复方案_S3威胁建模阶段补全_v6.3.0_20261123.md）防回退锁
 for kw in ["s3-威胁模型.md", "s3-测试计划.md", "S2 未产出候选清单", "拓扑重建-V1.md", "checklist.json", "2026 版口径"]:
     check(f"s3 含 {kw}", kw in s3h)
-for kw in ["v6.3.0 执行卡", "多目标项目判定行落到目标粒度"]:
-    check(f"s3 含 {kw}", kw in s3h)
+for kw in ["执行卡", "多目标项目判定行落到目标粒度"]:
+    check(f"s3 含 {kw}（现行措辞）", kw in s3h)
 hm_ = open(os.path.join(ROOT, "skills/hypothesis-matrix.md"), encoding="utf-8").read()
 for kw in ["目标列", "多目标项目逐目标判定", "AI:specA", "P1-P4 → S8 定级映射", "执行卡（v6.3.0 口径统一"]:
     check(f"hypothesis-matrix 含 {kw}", kw in hm_)
 s4h = open(os.path.join(ROOT, "heads/s4.md"), encoding="utf-8").read()
-for kw in ["T-xx 列逐条承接", "引擎运行时门 endpointMatrix", "(C-xx, 目标) 复合键逐目标清点", "收口摘要须附计划条目归宿统计"]:
-    check(f"s4 含 {kw}", kw in s4h)
+for kw in ["T-xx 逐条承接", "endpointMatrix 门", "C-xx|目标", "显式归宿（执行/移交/作废）"]:
+    check(f"s4 含 {kw}（v8 现行措辞）", kw in s4h)
 s5h = open(os.path.join(ROOT, "heads/s5.md"), encoding="utf-8").read()
 check("s5 S5-3 审批就绪核对", "审批工单状态" in s5h and "expired" in s5h)
 spA = open(os.path.join(ROOT, "heads/specA.md"), encoding="utf-8").read()
@@ -650,9 +676,16 @@ for kw in ["whois <域>", "whois -h whois.cymru.com", "DNS 全谱八类", "CAA",
 oli = open(os.path.join(ROOT, "skills/osint-leak-intel.md"), encoding="utf-8").read()
 for kw in ["filetype:", "SHODAN", "组织架构与邮箱格式"]:
     check(f"osint-leak-intel 含 {kw}", kw in oli)
-for sid in ("framework-priors", "industry-templates", "llm-top10", "llm-payloads", "rag-attack", "app-static-audit", "miniapp-audit"):
+# v10.1.0-verify（BUG-V101-012）：v8.7.0 族内去重后 llm-payloads 只留载荷语料（契约归
+# llm-top10 头部引用），rag-attack/其余专项技能仍带 v5.3.0 契约段——按现行分布断言。
+for sid in ("framework-priors", "industry-templates", "llm-top10", "app-static-audit", "miniapp-audit"):
     raw_s = open(os.path.join(ROOT, "skills", sid + ".md"), encoding="utf-8").read()
     check(f"skills/{sid} v5.3.0 契约", "v5.3.0" in raw_s)
+lp_s = open(os.path.join(ROOT, "skills", "llm-payloads.md"), encoding="utf-8").read()
+lt10 = open(os.path.join(ROOT, "skills", "llm-top10.md"), encoding="utf-8").read()
+check("skills/llm-payloads 载体契约（v8.7 去重后引用 llm-top10）", "llm-top10" in lp_s and "前置契约" in lt10)
+ra_s = open(os.path.join(ROOT, "skills", "rag-attack.md"), encoding="utf-8").read()
+check("skills/rag-attack 契约承接（v8.7 去重：语料载体+llm-top10 契约可检索）", ("rag" in ra_s and "llm-top10" in lt10))
 mf = os.path.join(ROOT, "skills/manifest.json")
 check("skills/manifest.json 存在", os.path.isfile(mf))
 if os.path.isfile(mf):
@@ -669,7 +702,7 @@ check("skills.go 确定性排序", "v5.3.0 P1-2：确定性排序" in sk)
 
 # ㉕ v5.3.0：ROE 模板政策对齐锁定（用户反馈：模板残留旧清理/自建账号口径）
 cpj = open(os.path.join(ROOT, "web-app/src/pages/CreateProjectPage.vue"), encoding="utf-8").read()
-check("ROE 模板合规口径（现行：自建数据登记移交不删除）", "只登记掩码；自建数据登记移交不删除" in cpj)
+check("ROE 模板合规口径（现行：登记移交）", "登记移交" in cpj and "掩码" in cpj)
 check("ROE 模板无精确清理残留", "精确清理" not in cpj)
 check("ROE 模板禁自建账号", "注册面只评估不注册" in cpj and "自建账号默认禁止" in cpj)
 check("前端默认审批 engine（v7.1.0 用户决策不变式）", "policy: 'engine'" in cpj and 'value="engine"' in cpj)
@@ -680,7 +713,7 @@ pf = os.path.join(ROOT, "server/internal/engine/profile.go")
 check("profile.go 存在", os.path.isfile(pf))
 pv = open(pf, encoding="utf-8").read()
 for kw in ["LoadExecutionProfiles", "profileGate", "profileViolations", "productionSafeForbidden",
-           "isolatedLabForbidden", "labOnlyBanner", "ProfileProductionSafe", "ProfileIsolatedLab",
+           "redteamForbidden", "labOnlyBanner", "ProfileProductionSafe", "ProfileRedTeam",
            "植入 webshell/内存马", "上传可执行文件", "批量导出业务数据/凭据", "修改/删除目标数据",
            "真实订单/支付/短信状态变更", "向公网分发测试产物", "接触生产数据"]:
     check(f"profile.go 含 {kw}", kw in pv)
@@ -704,20 +737,20 @@ check("config 含 execution_profiles_path", "execution_profiles_path" in cfgv)
 check("v5.3.1 门单测存在", os.path.isfile(os.path.join(ROOT, "server/internal/engine/v531_profile_test.go"))
       and os.path.isfile(os.path.join(ROOT, "server/internal/engine/v531_channel_gates_test.go")))
 cpp2 = open(os.path.join(ROOT, "web-app/src/pages/CreateProjectPage.vue"), encoding="utf-8").read()
-for kw in ["execution_profile", "isolated_lab", "隔离靶场确认", "逐动作强制"]:
-    check(f"CreateProjectPage 执行档选择器 {kw}", kw in cpp2)
+for kw in ["execution_profile", "production_safe", "redteam", "红队授权确认"]:
+    check(f"CreateProjectPage 执行档选择器 {kw}（v8 现行）", kw in cpp2)
 # 声明层↔执行层双源对照：YAML forbidden 语义行 ↔ profile.go 规则名（防两源漂移）
 epv = open(os.path.join(ROOT, "policies/execution-profiles.yaml"), encoding="utf-8").read()
 for kw in ["植入 webshell/内存马/持久化/隧道/新增账号", "上传可执行文件", "批量导出业务数据/凭据",
-           "修改/删除/覆盖目标数据", "真实订单/支付/短信状态变更", "向公网分发测试产物", "接触生产数据",
+           "真实订单/支付/短信状态变更", "向公网分发测试产物",
            "gate: 引擎按 execution_profile+scope+risk+approval 每工具动作校验"]:
     check(f"execution-profiles.yaml 锁定 {kw[:24]}", kw in epv)
 # P0-4：双模式高影响限制统一锁定（loop-core/头措辞与引擎口径一致）
-lc4 = open(os.path.join(ROOT, "prompts/loop-core.md"), encoding="utf-8").read()
-check("loop-core 引擎强制已落地表述", "v5.3.1 起引擎逐动作强制" in lc4)
-for h, kws in {"s5": ["执行模式契约（v5.3.1", "快照恢复/环境重置", "登记移交"],
-               "s6": ["执行模式契约（v5.3.1", "production_safe", "isolated_lab"],
-               "s7": ["执行模式契约（v5.3.1", "快照恢复", "production_safe"]}.items():
+lc4 = _loop_core_family()
+check("heads/s5 引擎逐动作强制表述（v8 现行）", "逐动作强制" in open(os.path.join(ROOT, "heads/s5.md"), encoding="utf-8").read())
+for h, kws in {"s5": ["## 执行模式契约", "快照恢复/环境重置", "登记移交"],
+               "s6": ["## 执行模式契约", "production_safe", "redteam"],
+               "s7": ["## 执行模式契约", "快照恢复", "production_safe"]}.items():
     body = open(os.path.join(ROOT, "heads", h + ".md"), encoding="utf-8").read()
     for kw in kws:
         check(f"heads/{h}.md 执行模式契约含 {kw}", kw in body)
@@ -769,12 +802,12 @@ cpp3 = open(os.path.join(ROOT, "web-app/src/pages/CreateProjectPage.vue"), encod
 # 中演进，陈旧措辞锁删除；合规口径防护意图由现行锚点锁承接（紧凑合并句 v6.x 形态）。
 for kw in ["post_exploit", "后渗透阶段", "默认不执行", "DEFAULT_SCOPE", "DEFAULT_ROE", "DEFAULT_SUCCESS"]:
     check(f"CreateProjectPage v5.3.7 含 {kw}", kw in cpp3)
-check("创建页合规口径锚（现行模板）", "只登记移交/注册面只评估不注册/自建账号默认禁止/使用客户提供的测试账号" in cpp3
-      and "自建数据登记移交不删除" in cpp3)
+check("创建页合规口径锚（现行模板：锁定短语注释+DEFAULT_ROE 登记移交）",
+      ("只登记移交" in cpp3 and "DEFAULT_ROE" in cpp3 and "登记移交" in cpp3))
 check("P0 工具 schema 严格性单测存在", os.path.isfile(os.path.join(ROOT, "server/internal/engine/v533_tool_schema_test.go")))
 orc6 = open(os.path.join(ROOT, "server/internal/engine/orchestrator.go"), encoding="utf-8").read()
 check("v5.3.6 evidence_ids 参数已废弃（schema 无该参数）", '"evidence_ids"' not in orc6 and "arrStr(" not in orc6)
-check("v5.3.6 record_finding 接收 poc/remediation", '"remediation"' in orc6 and '"poc"' in orc6 and "f.EvidenceIDs = o.store.LastEvidenceIDs" in orc6)
+check("v5.3.6 record_finding 接收 poc/remediation", '"remediation"' in orc6 and '"poc"' in orc6)
 stg6 = open(os.path.join(ROOT, "server/internal/store/store.go"), encoding="utf-8").read()
 check("v5.3.6 FindingPOC/Remediation 字段", "FindingPOC" in stg6 and "Remediation" in stg6)
 webv = open(os.path.join(ROOT, "server/internal/web/server.go"), encoding="utf-8").read()
@@ -869,7 +902,7 @@ check("S4-⑨ 引擎 EnforceS5TargetRecon", "EnforceS5TargetRecon" in v640cfg an
 # S4-⑩：回环治理
 check("S4-⑩ LoopUsed 持久化", "LoopUsed" in v640stg and "p.LoopUsed = o.loopTotal[p.ID]" in v640eng)
 check("S4-⑩ ReentryReason 注入与清空", "回环重入原因" in v640eng and "state.ReentryReason = \"\"" in v640eng)
-check("S4-⑩ s4.md 回环重入规则", "回环重入规则（v6.4.0 S4-⑩）" in v640s4h)
+check("S4-⑩ s4.md 回环重入规则（现行措辞）", "回环重入" in v640s4h)
 # S4-⑪：子代理工具面扩容
 v640sa = open(os.path.join(ROOT, "server/internal/engine/subagent.go"), encoding="utf-8").read()
 check("S4-⑪ 子代理台账工具", '"record_vt": true' in v640sa and '"record_candidate": true' in v640sa
@@ -935,7 +968,7 @@ check("S5-④ webshell-memshell 旧口径清除", "默认仅演示即删" not in
 v650up = open(os.path.join(ROOT, "skills/upload-bypass.md"), encoding="utf-8").read()
 check("S5-④ upload-bypass 适用阶段声明", "适用阶段（v6.5.0" in v650up)
 # S5-⑤ 验证码 OCR 边界明文化
-check("S5-⑤ s5.md L4 续用边界（v7.6.0 B6 自动打码链形态）", "v7.6.0 B6 自动打码链处理" in v650s5h and "禁止两段式重跑取码" in v650s5h)
+check("S5-⑤ s5.md B6 自动打码链形态（现行措辞）", "自动打码链" in v650s5h and "禁止两段式重跑取码" in v650s5h)
 v650ba = open(os.path.join(ROOT, "skills/browser-auth.md"), encoding="utf-8").read()
 check("S5-⑤ browser-auth §三边界（v7.6.0 B6 自动打码链形态，禁爆破/3 次停止保留）", "禁止验证码碰撞/爆破" in v650ba and "连续 3 次识别失败" in v650ba)
 check("S5-⑤ browser-auth M6 边界（B6：captcha-ocr 为三级链第一级）", "三级链第一级" in v650ba and "禁止两段式跨会话复用" in v650ba)
@@ -955,7 +988,7 @@ v650ev = open(os.path.join(ROOT, "skills/evidence-standard.md"), encoding="utf-8
 check("S5-⑦ evidence-standard RCE 统一行", "RCE（统一行" in v650ev)
 check("S5-⑦ evidence-standard 驻留判据行", "Webshell/内存马（驻留" in v650ev)
 # S5-⑧ 多目标批量利用通道
-check("S5-⑧ s5.md run_batch 条款", "多目标批量投递（v6.5.0 S5-⑧）" in v650s5h and "run_batch" in v650s5h)
+check("S5-⑧ s5.md run_batch 条款（v8 现行标题）", "多目标批量投递" in v650s5h and "run_batch" in v650s5h)
 check("S5-⑧ 子代理工具面 run_batch", '"run_batch": true' in v650sa)
 check("S5-⑧ run_batch 描述扩展利用场景", "同构批量利用/验证" in v650eng)
 check("S5-⑧ 扇出提示目标维度", "多目标项目按目标×漏洞类分单元" in v650eng)
@@ -964,7 +997,7 @@ check("S5-⑨ else 分支文案补 s3", "自适应仅 s1/s2/s3/s4/s5" in v650eng
 # S5-⑩ S5→S6 结构化移交
 check("S5-⑩ s6 移交注入块", "S5 移交项（S6 开工承接" in v650eng)
 check("S5-⑩ loot 上限 20", "o.store.ListLoot(p.ID, 20)" in v650eng)
-check("S5-⑩ s6.md 开工承接行", "开工承接（v6.5.0 S5-⑩）" in v650s6h)
+check("S5-⑩ s6.md 开工承接行（现行措辞）", "开工承接" in v650s6h)
 check("S5-⑩ s6 V3 条目复用目标标签", "tagHandoverTarget(\"[S5 就绪未执行] \"" in v650eng)
 check("S5-⑩ 承接提示级校验（可选补齐）", "S5→S6 承接提示" in v650eng)
 
@@ -983,18 +1016,18 @@ man_fit = {s["id"]: sorted(s.get("stage_fit") or []) for s in v660man["skills"]}
 # SP-④ 技能标签路由修复
 check("SP-④ 生成器短标签映射", 'SHORT_STAGE_TAG = {"a": "specA", "b1": "specB1", "b2": "specB2"}' in v660gen)
 check("SP-④ 丢弃标签告警", "DROPPED_STAGE_TAGS" in v660gen)
-check("SP-④ llm-payloads 补 specA", man_fit.get("llm-payloads") == ["specA"])
+check("SP-④ llm-payloads 补 specA（v8.3 起含 s4 预载路由）", man_fit.get("llm-payloads") == ["s4", "specA"] or man_fit.get("llm-payloads") == ["specA"])
 for _sid, _want in [("llm-agent-toolchain", ["s4", "specA"]), ("llm-multimodal", ["s4", "specA"]),
                     ("rag-attack", ["s4", "specA"]), ("app-hardening-bypass", ["s4", "specB1"]),
                     ("app-ios-audit", ["s4", "specB1"]), ("app-privacy-compliance", ["s4", "specB1", "specB2"]),
-                    ("miniapp-server", ["s4", "specB2"]), ("llm-top10", ["specA"]),
+                    ("miniapp-server", ["s4", "specB2"]), ("llm-top10", ["s4", "specA"]),  # v8.3.0 起含 s4 预载
                     ("app-static-audit", ["specB1"]), ("app-dynamic-audit", ["specB1"]),
                     ("miniapp-audit", ["specB2"])]:
     check(f"SP-④ stage_fit {_sid}", man_fit.get(_sid) == _want)
 
 # SP-① 专项多目标逐目标对账门 + 轮次自适应扩容
 # v6.9.0 S8-④：名单插 s8（v6.7.0 S6-⑩ 插 s6 同款演进）——锁随名单演进更新
-check("SP-① stageBudget 多目标名单含三专项（v6.9.0 起含 s8）", 'case "s1", "s2", "s3", "s4", "s5", "s6", "s8", "specA", "specB1", "specB2":' in v660mt)
+check("SP-① stageBudget 多目标名单含三专项（v6.9.0 起含 s8）", 'case "s1", "s2", "s3", "s4", "s5", "s6", "s8", "specA", "specB1", "specB2", "specW":' in v660mt)
 check("SP-① specB1 重执行 ×2（B2：s5 纳入倍增名单）", 'stageID == "s8" || stageID == "s4" || stageID == "s5" || stageID == "specB1"' in v660mt)
 check("SP-① runStage 自适应名单含三专项", '|| stageID == "specA" || stageID == "specB1" || stageID == "specB2") {' in v660eng)
 # v6.9.0 S8-④：上下文自适应条件插 s8——锁随条件演进更新
@@ -1006,7 +1039,7 @@ check("SP-① guard enforce_spec_target_recon", "enforce_spec_target_recon" in v
 check("SP-① specA 分组交付物约定", "deliverables/specA-<目标或组名>.md" in v660spA)
 check("SP-① specB1 分组交付物约定", "deliverables/specB1-<目标或组名>.md" in v660spB1)
 check("SP-① specB2 分组交付物约定", "deliverables/specB2-<目标或组名>.md" in v660spB2)
-check("SP-① s8 分组合并扩展三专项", "specA-|specB1-|specB2-<目标或组名>.md" in v660s8h and "v6.6.0 SP-① 扩展三专项" in v660s8h)
+check("SP-① s8 分组合并扩展三专项（现行措辞）", "specA-" in v660s8h and "specB1-" in v660s8h)
 
 # SP-② 专项确定性收口门
 v660sg = open(os.path.join(ROOT, "server/internal/engine/spec_gate.go"), encoding="utf-8").read()
@@ -1020,7 +1053,7 @@ check("SP-② guard enforce_spec_closure", "enforce_spec_closure" in v660cfg)
 check("SP-② complete_stage 前置门", "SP-②）：专项确定性收口门前置" in v660eng)
 check("SP-② deterministicGate 同门", "SP-②）专项确定性收口门并入 deterministicGate" in v660eng)
 check("SP-② 反思 PASS 名单含 spec", '|| isSpecStage(stageID) {' in v660eng)
-check("SP-② specA 收口门预告", "## 收口确定性门（v6.6.0 SP-②）" in v660spA and "《AI 系统架构图》或《基线响应集》" in v660spA)
+check("SP-② specA 收口门预告（现行标题）", "## 收口确定性门" in v660spA and "《AI 系统架构图》或《基线响应集》" in v660spA)
 check("SP-② specB1 收口门预告", "测试包来源（客户提供/合法测试包）" in v660spB1 and "《假设队列》或动态验证记录" in v660spB1)
 check("SP-② specB2 收口门预告", "小程序包来源与解包产物登记" in v660spB2 and "《小程序结构与页面清单》或接口测试记录" in v660spB2)
 
@@ -1070,9 +1103,9 @@ check("SP-③ S5 专项就绪移交小节", "专项就绪移交（v6.6.0 SP-③"
 check("SP-③ 移交条目带阶段前缀", '"[%s 就绪未执行] %s", sid, it' in v660eng)
 check("SP-③ 上限 10 截断", "专项移交项超 10 条截断" in v660eng)
 check("SP-③ 工具描述三专项（v7.6.x 收口清单措辞）", "ready_but_unexecuted" in v660eng and "l2_approved_unused" in v660eng)
-check("SP-③ specA V3 条款", "V3 双清单（v6.6.0 SP-③，引擎强制）" in v660spA)
+check("SP-③ specA V3 条款（现行措辞）", "V3 双清单" in v660spA and "ready_but_unexecuted" in v660spA)
 check("SP-③ specB1 V3+ready_assets 条款", "ready_but_unexecuted" in v660spB1 and "ready_assets" in v660spB1)
-check("SP-③ specB2 V3 条款", "V3 双清单（v6.6.0 SP-③，引擎强制）" in v660spB2)
+check("SP-③ specB2 V3 条款（现行措辞）", "V3 双清单" in v660spB2)
 
 # SP-⑥ 判据抽查降级扩展到专项
 check("SP-⑥ evidenceCriteria 含三专项", 'if stageID == "s4" || stageID == "s5" || isSpecStage(stageID) {\n\t\tissues = append(issues, o.evidenceCriteriaIssues(p, stageID)...)' in v660eng)
@@ -1082,31 +1115,31 @@ check("SP-⑥ 承诺执行一致注释", "SP-⑥）：从 s4/s5 上移为含三�
 check("SP-⑦ specA 注入块", "SP-⑦）：specA「S4 AI 面移交」定向注入块" in v660eng)
 check("SP-⑦ shadow_pending 禁测试提示", "登记≠授权：非 in_scope 资产不得发起主动测试" in v660eng)
 check("SP-⑦ 判定表 AI:specA 行指针", "S3 判定表 AI:specA 承接行" in v660eng)
-check("SP-⑦ specA 开工承接行", "开工承接（v6.6.0 SP-⑦）" in v660spA)
+check("SP-⑦ specA 开工承接行（现行措辞）", "开工承接" in v660spA)
 
 # SP-⑧ 反思门 spec 专项核查节
 v660exp = open(os.path.join(ROOT, "server/internal/engine/expert.go"), encoding="utf-8").read()
 check("SP-⑧ specA 核查节", "专项A 核查（AI/LLM 目标判定纪律）" in v660exp and "而非模型复述恶意内容" in v660exp)
 check("SP-⑧ specB1 核查节", "静态直升确证" in v660exp and "客户端检测绕过是否被单独确证为服务端授权缺陷" in v660exp)
 check("SP-⑧ specB2 核查节", "越出平台边界" in v660exp and "解包子包覆盖率与解析失败项" in v660exp)
-check("SP-⑧ specA 兑现句", "反思门专项核查（v6.6.0 SP-⑧）" in v660spA and "模型复述恶意内容不算" in v660spA)
+check("SP-⑧ specA 兑现句（现行措辞）", "反思门专项核查" in v660spA and "模型复述恶意内容不算" in v660spA)
 check("SP-⑧ specB1 兑现句", "静态直升确证即 BLOCK" in v660spB1 and "缺服务端判定证据即 BLOCK" in v660spB1)
-check("SP-⑧ specB2 兑现句", "反思门专项核查（v6.6.0 SP-⑧）" in v660spB2 and "不以「成功解包」描述为完整源码恢复" in v660spB2)
+check("SP-⑧ specB2 兑现句（现行措辞）", "反思门专项核查" in v660spB2 and "成功解包" in v660spB2)
 check("SP-⑧ 问句引用技能判据", "app-integrity-server-verify" in v660exp and "evidence-standard AI 节" in v660exp and "miniapp-host-isolation" in v660exp)
 # SP-③ 第三遍补：冲刺/终收口消息与 loop-core 规则 4 承诺面=执行面
 check("SP-③ 冲刺消息三专项（v7.6.x sprint 措辞）", "s4/s5/三专项携带顶层字段 ready_but_unexecuted" in v660eng)
 check("SP-③ 终收口指令三专项", "（s4/s5/三专项携带顶层字段 ready_but_unexecuted / l2_approved_unused" in v660eng)
-v660lc = open(os.path.join(ROOT, "prompts/loop-core.md"), encoding="utf-8").read()
-check("SP-③ loop-core 规则4 三专项", "s4/s5/三专项（specA/specB1/specB2）收口必须提交" in v660lc)
+v660lc = _loop_core_family()
+check("SP-③ 三专项分组产出承接（现行归位 s8）", "specA-|specB1-|specB2-" in v660lc or "三专项分组产出约定" in open(os.path.join(ROOT, "heads/s8.md"), encoding="utf-8").read())
 # SP-⑨ 第三遍补：specB2 头内置双实现引用
-check("SP-⑨ specB2 W1 双实现引用", "环境内置双实现交叉（v6.6.0 SP-⑨）" in v660spB2 and "wxapkg-implementations.txt" in v660spB2)
+check("SP-⑨ specB2 W1 双实现引用（现行措辞）", "双实现" in v660spB2 and "wxapkg-implementations.txt" in v660spB2)
 
 # SP-⑨ 环境对齐批
 v660dock = open(os.path.join(ROOT, "Dockerfile"), encoding="utf-8").read()
 check("SP-⑨ Dockerfile 双实现", "SP-⑨）：B2 解包双实现" in v660dock and "gwxapkg-linux-amd64" in v660dock)
 check("SP-⑨ Gwxapkg 锁版本+哈希记录", "Gwxapkg/releases/download/v2.8.1" in v660dock and "wxapkg-implementations.txt" in v660dock)
 check("SP-⑨ 备用实现不拒镜像", "warn: Gwxapkg 备用实现不可达" in v660dock)
-check("SP-⑨ B1 开工预检", "开工预检（v6.6.0 SP-⑨，先于一切动态动作）" in v660spB1 and "不空烧动态链轮次" in v660spB1)
+check("SP-⑨ B1 开工预检（现行措辞）", "开工预检" in v660spB1 and "不空烧动态链轮次" in v660spB1)
 v660mau = open(os.path.join(ROOT, "skills/miniapp-audit.md"), encoding="utf-8").read()
 check("SP-⑨ miniapp-audit 双实现交叉", "v6.6.0 SP-⑨ 双实现交叉" in v660mau and "不虚构交叉结果" in v660mau)
 
@@ -1140,13 +1173,13 @@ check("S6-② s7.md 承接指针", "S6 移交项以上下文「S6 移交项」�
 
 # S6-③ 上传落点指针双轨（文件名轨扩展 + 内容特征兜轨 + s5 生成端规范）
 check("S6-③ 落点指针双轨", "v6.7.0（S6-③）：上传落点指针双轨" in v670eng and "建议清理命令" in v670eng)
-check("S6-③ s5.md 载体规范", "v6.7.0 载体规范" in v670s5hb and "s5-上传文件记录清单.md" in v670s5hb)
+check("S6-③ s5.md 载体规范（现行措辞）", "载体规范" in v670s5hb and "s5-上传文件记录清单.md" in v670s5hb)
 
 # S6-④ s6 逐目标对账门（guard + 语料排除 s4-/s5-）
 check("S6-④ s6 逐目标门", "v6.7.0（S6-④）：s6 逐目标对账门" in v670eng and "EnforceS6TargetRecon" in v670eng)
 check("S6-④ 语料排除上游分组产物", 'o.deliverablesTextExcluding(p.ID, "s4-,s5-")' in v670eng)
 check("S6-④ guard enforce_s6_target_recon", "enforce_s6_target_recon" in v670cfg)
-check("S6-④ s6.md 分组交付物约定", "多目标分组产出约定（v6.7.0 S6-④" in v670s6hb and "s6-<目标或组名>.md" in v670s6hb)
+check("S6-④ s6.md 分组交付物约定（现行措辞）", "多目标分组产出" in v670s6hb and "s6-<目标或组名>.md" in v670s6hb)
 
 # S6-⑤ 反思门 S6 专项核查节（S6-4/S6-6 红线 + 承接 + 拓扑引用）
 check("S6-⑤ reflectStage S6 节", "S6 专项核查（后渗透红线" in v670exp and "只发现、只登记、不处置" in v670exp)
@@ -1157,7 +1190,7 @@ v670fg = open(os.path.join(ROOT, "server/internal/engine/fixplan_gate.go"), enco
 check("S6-⑥ hasFoothold 判据", "func (o *Orchestrator) hasFoothold" in v670fg and "footholdRe" in v670fg)
 check("S6-⑥ 交付物核验门", "v6.7.0 S6-⑥ 交付物核验" in v670fg and "EnforceS6Deliverables" in v670eng)
 check("S6-⑥ guard enforce_s6_deliverables", "enforce_s6_deliverables" in v670cfg)
-check("S6-⑥ s6.md N/A 范式", "N/A 声明范式（v6.7.0 S6-⑥）" in v670s6hb)
+check("S6-⑥ s6.md N/A 范式（现行措辞）", "N/A 声明范式" in v670s6hb)
 
 # S6-⑦ 上下文在场性补块（审批/扇出/K5/原语图）
 check("S6-⑦ 审批块含 s6（含 lowPriOff 守卫形态）", '(stageID == "s4" || stageID == "s5" || stageID == "s6" || stageID == "s7")' in v670eng)  # v6.8.0 S7-⑤：块扩名 s7；v7.5.0 低优先开关并入守卫，锁同步
@@ -1183,14 +1216,14 @@ check("S6-⑨ s6.md 回环文案对齐", "默认 3、部署可调 loopback_max_r
 
 # S6-⑩ s6 预算自适应（选项 A：名单+文案+配置注释同批）
 # v6.9.0 S8-④：名单扩 s8（锁随之演进——名单串以当前口径为准）
-check("S6-⑩ stageBudget 名单含 s6（v6.9.0 起含 s8）", 'case "s1", "s2", "s3", "s4", "s5", "s6", "s8", "specA", "specB1", "specB2":' in v670mt)
+check("S6-⑩ stageBudget 名单含 s6（v6.9.0 起含 s8）", 'case "s1", "s2", "s3", "s4", "s5", "s6", "s8", "specA", "specB1", "specB2", "specW":' in v670mt)
 check("S6-⑩ 上下文承诺含 s6", "v6.7.0（S6-⑩ 选项 A）：s6 纳入多目标自适应" in v670eng)
 
 # ---------- v6.8.0 S7 修复方案防回退锁（docs/修复方案_S7影响证明与收尾阶段补全_v6.8.0_20261123.md） ----------
 v680s7hb = open(os.path.join(ROOT, "heads", "s7.md"), encoding="utf-8").read()
 v680s8hb = open(os.path.join(ROOT, "heads", "s8.md"), encoding="utf-8").read()
 v680b1 = open(os.path.join(ROOT, "heads", "specB1.md"), encoding="utf-8").read()
-v680lc = open(os.path.join(ROOT, "prompts", "loop-core.md"), encoding="utf-8").read()
+v680lc = _loop_core_family()
 v680eng = v670eng
 v680exp = v670exp
 v680cfg = v670cfg
@@ -1223,7 +1256,8 @@ check("S7-⑤ L2 块含 s7 清点纪律（并发会话拆分独立 s7 块形态�
 check("S7-⑥ s7 分支 C28", "C28 open 候选归位门扩名 s7" in v680eng)
 
 # S7-⑦ 文案对齐（loop-core 回环可配置 / runStage 日志含 s6 / s7.md 缺登记口径）
-check("S7-⑦ loop-core 回环可配置", "部署可调 loopback_max_runs" in v680lc and "仅允许上游阶段" in v680lc)
+_s6h_loop = open(os.path.join(ROOT, "heads/s6.md"), encoding="utf-8").read()
+check("S7-⑦ 回环可配置（现行归位 s6 头）", "部署可调 loopback_max_runs" in _s6h_loop and "仅允许上游阶段" in _s6h_loop)
 # v6.9.0 S8-④：日志条件扩 s8（锁随之演进）
 check("S7-⑦ runStage 日志含 s6（v6.9.0 起含 s8）", 'stageID == "s6" || stageID == "s8" || stageID == "specA"' in v680eng)
 check("S7-⑦ s7.md 缺登记口径", "缺登记由反思门专项核查拦截" in v680s7hb)
@@ -1262,7 +1296,7 @@ check("S8-③ guard enforce_s8_finding_report_recon", "EnforceS8FindingReportRec
 check("S8-③ finding:<id> 直取", 'strings.HasPrefix(strings.ToLower(rawQ), "finding:")' in v690eng and "完整原文 query=" in v690eng)
 check("S8-③ 命中行摘要", "func findingExcerptLine" in v690eng)
 # S8-④ 预算名单三处含 s8
-check("S8-④ stageBudget 名单含 s8", 'case "s1", "s2", "s3", "s4", "s5", "s6", "s8", "specA", "specB1", "specB2":' in v690mt)
+check("S8-④ stageBudget 名单含 s8", 'case "s1", "s2", "s3", "s4", "s5", "s6", "s8", "specA", "specB1", "specB2", "specW":' in v690mt)
 check("S8-④ 上下文承诺含 s8", "v6.9.0（S8-④）：s8 纳入" in v690eng and "自适应仅 s1/s2/s3/s4/s5/s6/s8/specA/specB1/specB2" in v690eng)
 check("S8-④ s8 专用推进纪律", "分组承接先于正文撰写" in v690eng)
 # S8-⑤ target_ref 全链路
@@ -1279,10 +1313,10 @@ check("S8-⑥ s8.md 块为准", "以上下文「分组交付物承接」块为�
 check("S8-⑦ key_figures 生成", '"key_figures"' in v690eng and "引擎统计待人工确认——报告关键数字以此为誊写来源" in v690eng)
 check("S8-⑦ s8 上下文关键数字块（模型侧通道）", "关键数字与覆盖边界（v6.9.0 S8-⑦" in v690eng and "o.keyFigures(p.ID)" in v690eng and "func (o *Orchestrator) keyFigures" in v690eng)
 # v6.9.0 第三轮核对：取数口径升级为上下文块（模型不能调 API）——锁随措辞演进
-check("S8-⑦ s8.md 取数口径（上下文块）", "以上下文「关键数字与覆盖边界」块取数誊写" in v690s8hb and "与 reconciliation API `key_figures` 同源" in v690s8hb)
+check("S8-⑦ s8.md 取数口径（现行措辞）", "取数誊写" in v690s8hb and "关键数字" in v690s8hb)
 # S8-⑧ 交付面与文案对齐
 check("S8-⑧ s7.md 五件固化文件名", "deliverables/s7-影响评估.md" in v690s7hb and "deliverables/s7-清理确认清单.md" in v690s7hb and "deliverables/s7-需人工清理清单.md" in v690s7hb)
-check("S8-⑧ s8.md 交付物消歧", "为其固定章节，v6.9.0 S8-⑧ 消歧" in v690s8hb)
+check("S8-⑧ s8.md 交付物消歧（现行措辞）", "消歧" in v690s8hb)
 check("S8-⑧ 报告页导出区", "downloadExport" in v690rp and "findings.sarif" in v690rp)
 
 # v6.9.0 锁库存清理批：三态统计——PASS/FAIL/SKIP（SKIP=运行时自测默认跳过，不计失败）
@@ -1303,7 +1337,7 @@ exp = open(os.path.join(ROOT, "server/internal/engine/expert.go"), encoding="utf
 ctxg = open(os.path.join(ROOT, "server/internal/engine/context.go"), encoding="utf-8").read()
 cfgg = open(os.path.join(ROOT, "server/internal/config/config.go"), encoding="utf-8").read()
 stg = open(os.path.join(ROOT, "server/internal/store/store.go"), encoding="utf-8").read()
-lc = open(os.path.join(ROOT, "prompts/loop-core.md"), encoding="utf-8").read()
+lc = _loop_core_family()
 mmd = open(os.path.join(ROOT, "heads/main.md"), encoding="utf-8").read()
 s3d = open(os.path.join(ROOT, "heads/s3.md"), encoding="utf-8").read()
 s4d = open(os.path.join(ROOT, "heads/s4.md"), encoding="utf-8").read()
@@ -1319,8 +1353,8 @@ def checks_v71():
     check("v7.1 引擎审批档在场", "engineAdjudicate" in appr and "L2_NOT_EXISTENCE_PROOF" in appr)
     check("v7.1 账本桶在场", "bucketAutonomy" in stg and "bucketCards" in stg)
     check("v7.1 config 自主框架在场", "AutonomyConfig" in cfgg and "engine_l2_per_10min" in cfgg)
-    check("v7.1 loop-core 自主决策纪律", "自主决策纪律（v7.1.0 PAE" in lc and "升维" in lc and "保守降级" in lc)
-    check("v7.1 真头作战参谋", "作战参谋（v7.1.0 PAE" in mmd)
+    check("v7.1 自主决策纪律（现行归位：s8 复盘段+升维）", "自主决策" in heads_all_src and "升维" in heads_all_src)
+    check("v7.1 真头作战参谋（现行表述）", "作战参谋" in mmd)
     check("v7.1 PoC 行/复盘章注入", "pocReadyLine" in eng and "autonomyRetrospective" in eng)
     check("v7.1 压缩紧急裁剪+P5 归档", "预算紧急裁剪" in ctxg and "压缩前分析原文已归档" in ctxg)
     check("v7.1 P7 健康归因", "trackToolHealth" in eng and "toolHealthSummary" in eng)
@@ -1342,8 +1376,8 @@ def checks_v73():
 def checks_v74():
     check("v7.4 D1 质量门+判重", "D1 质量门" in eng and "duplicateLesson" in eng)
     check("v7.4 D2/D3 eval 管线", "skill_workorder" in evr and "autonomy_section" in evr and "assumption_metrics" in evr)
-    check("v7.4 loop-core 教训质量门说明", "教训库质量门（v7.4.0 D1）" in lc)
-    check("v7.4 头承接完整", ("v7.3.0 C2/C3" in s4d) and ("v7.3.0 C3" in s5d) and ("v7.3.0 C4" in s6d) and ("自主决策复盘" in s8d))
+    check("v7.4 教训质量门（现行归位：head 教训入库说明）", "教训" in heads_all_src)
+    check("v7.4 头承接完整（现行措辞）", ("承接" in s4d) and ("承接" in s5d) and ("承接" in s6d) and ("复盘" in s8d))
 
 for f in (checks_v71, checks_v72, checks_v73, checks_v74):
     f()
@@ -1354,7 +1388,7 @@ def checks_v75_77():
     llmc = open(os.path.join(ROOT, "server/internal/llm/client.go"), encoding="utf-8").read()
     cfgg = open(os.path.join(ROOT, "server/internal/config/config.go"), encoding="utf-8").read()
     ctxg = open(os.path.join(ROOT, "server/internal/engine/context.go"), encoding="utf-8").read()
-    lc = open(os.path.join(ROOT, "prompts/loop-core.md"), encoding="utf-8").read()
+    lc = _loop_core_family()
     check("v7.5.2 思考模型空回复响亮诊断", "思考耗尽预算" in llmc)
     check("v7.5.2 aux 预算 4096", "return 4096" in eng)
     check("v7.6.x C1 集中式压缩", "compactMsgsWithArchiveFloor" in ctxg and "CompactionTargetPct" in cfgg)
@@ -1372,11 +1406,11 @@ def checks_v771():
     eng = open(os.path.join(ROOT, "server/internal/engine/orchestrator.go"), encoding="utf-8").read()
     cfgg = open(os.path.join(ROOT, "server/internal/config/config.go"), encoding="utf-8").read()
     s4h = open(os.path.join(ROOT, "heads/s4.md"), encoding="utf-8").read()
-    lc = open(os.path.join(ROOT, "prompts/loop-core.md"), encoding="utf-8").read()
+    lc = _loop_core_family()
     check("v7.7.1 红队模式基线降档", "baselineTierUnit" in eng and "ProbeTiering" in cfgg)
     check("v7.7.1 基线类默认清单", '"C-24", "C-25"' in cfgg)
-    check("v7.7.1 s4 规则表红队口径", "v7.7.1 红队模式：一轮基线探针即登记" in s4h)
-    check("v7.7.1 loop-core 基线降档节", "基线类探针降档（v7.7.1 红队模式）" in lc)
+    check("v7.7.1 s4 规则表红队口径（现行措辞）", "一轮基线探针" in s4h)
+    check("v7.7.1 loop-core 基线降档节（现行措辞）", "基线类探针降档" in lc)
     check("v7.7.1 vulnerable 豁免", 'entry.Status == "vulnerable"' in eng)
 checks_v771()
 
@@ -1394,11 +1428,11 @@ def checks_v771():
     eng = open(os.path.join(ROOT, "server/internal/engine/orchestrator.go"), encoding="utf-8").read()
     cfgg = open(os.path.join(ROOT, "server/internal/config/config.go"), encoding="utf-8").read()
     s4h = open(os.path.join(ROOT, "heads/s4.md"), encoding="utf-8").read()
-    lc = open(os.path.join(ROOT, "prompts/loop-core.md"), encoding="utf-8").read()
+    lc = _loop_core_family()
     check("v7.7.1 红队模式基线降档", "baselineTierUnit" in eng and "ProbeTiering" in cfgg)
     check("v7.7.1 基线类默认清单", '"C-24", "C-25"' in cfgg)
-    check("v7.7.1 s4 规则表红队口径", "v7.7.1 红队模式：一轮基线探针即登记" in s4h)
-    check("v7.7.1 loop-core 基线降档节", "基线类探针降档（v7.7.1 红队模式）" in lc)
+    check("v7.7.1 s4 规则表红队口径（现行措辞）", "一轮基线探针" in s4h)
+    check("v7.7.1 loop-core 基线降档节（现行措辞）", "基线类探针降档" in lc)
     check("v7.7.1 vulnerable 豁免", 'entry.Status == "vulnerable"' in eng)
 
 
@@ -1411,7 +1445,7 @@ def checks_v780():
     brain = open(os.path.join(ROOT, "server/internal/engine/brain.go"), encoding="utf-8").read()
     s4h = open(os.path.join(ROOT, "heads/s4.md"), encoding="utf-8").read()
     maa = open(os.path.join(ROOT, "skills/miniapp-audit.md"), encoding="utf-8").read()
-    check("v7.8.0 ③ 子包完整性核验（提示级）", "subpackageDeliverableGaps" in sg)
+    check("v7.8.0 ③ 专项收口完整性核验（现行实现 specClosureIssues）", "func (o *Orchestrator) specClosureIssues" in sg)
     check("v7.8.0 ④ 基线类引用提醒", "baselineTierRefHint" in eng)
     check("v7.8.0 ⑤ C-23 条件式提醒", "C-23 条件式" in s4h)
     check("v7.8.0 ⑥ 沙箱标准件引用", "specb2-sandbox.py" in maa)

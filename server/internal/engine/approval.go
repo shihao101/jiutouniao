@@ -23,10 +23,39 @@ const approvalTTL = 30 * time.Minute
 
 // approvalDigest P0-03（v9.4.0 方案 V1.0 §4.3 升级）：动作参数摘要——输入经规范化
 //（全角→半角、剥离空白、小写）后 SHA-256，规范化变体不产生不同摘要（绕过绑定面封堵）。
-func approvalDigest(stage, action, risk string) string {
+// ActionRequest v10.0.1（P1-01）：完整规范化动作上下文——Permit 摘要绑定全部字段，
+// 任一篡改（目标/端点/工具/参数/身份/授权版本/执行档/任务）→ 原子消费 DIGEST_MISMATCH 拒绝。
+type ActionRequest struct {
+	ProjectID       string
+	Stage           string
+	TaskID          string
+	ActionID        string
+	Tool            string // ActionType 执行通道（run_command/http_request/…）
+	Target          string // 目标资产
+	Endpoint        string // 目标端点
+	IdentityID      string // 引用身份
+	Command         string // 规范化参数（命令/请求等价形态）
+	Risk            string
+	ScopeROEVersion string // 范围+ROE+执行档快照（approvalAuthVersion 同源）
+	Profile         string // 执行档
+	CorrelationID   string // v10.0.2（P1-03）：全链路关联标识（ActionRequest 生成一次，贯通审批/Permit/证据/审计）
+}
+
+// Digest v10.0.2（P0-01）：完整 SHA-256 摘要（64 hex，不截断）——规范化确定性序列化，
+// 固定字段顺序（禁 map 遍历），任一字段修改产生不同摘要；相同规范化输入摘要一致。
+func (r *ActionRequest) Digest() string {
 	norm := func(x string) string { return normCovText(x) }
-	h := sha256.Sum256([]byte(norm(stage) + "\x00" + norm(action) + "\x00" + norm(risk)))
-	return hex.EncodeToString(h[:])[:12]
+	h := sha256.Sum256([]byte(norm(r.Stage) + "\x00" + norm(r.Command) + "\x00" + norm(r.Risk) +
+		"\x00" + norm(r.ProjectID) + "\x00" + norm(r.TaskID) + "\x00" + norm(r.ActionID) +
+		"\x00" + norm(r.Tool) + "\x00" + norm(r.Target) + "\x00" + norm(r.Endpoint) +
+		"\x00" + norm(r.IdentityID) + "\x00" + norm(r.ScopeROEVersion) + "\x00" + norm(r.Profile)))
+	return hex.EncodeToString(h[:])
+}
+
+// approvalDigest v10.0.2 兼容口径（旧直接 Request 调用方的工单摘要；Permit 全走
+// ActionRequest.Digest 完整绑定——两套口径不再混用，见 P0-01 修复说明）。
+func approvalDigest(stage, action, risk string) string {
+	return (&ActionRequest{Stage: stage, Command: action, Risk: risk}).Digest()
 }
 
 // ConsumeApproval v9.4.0（方案 V1.0 §4.4 PEP-05）：审批消费原子扣减——bbolt 事务内
@@ -231,7 +260,42 @@ func preApprovedCategoryMatch(pa, action string) bool {
 // Request 提交审批并按策略决策。返回 "approved"（人工批准）/"auto-approved"（自动批准）/"rejected" / error。
 // L0 只读操作即时自动放行并留痕（工单 mode=auto）；L1/L2 按审批策略走人工或自动路径。
 // 全部操作（L0/L1/L2）均在 approvals 桶留痕，人工路径阻塞等待 Web 决策。
-func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk string) (string, error) {
+// RequestOpt v10.0.1（P1-02）：Request 可选参数（执行通道 ActionType 透传——
+// 显式参数传递，无共享字段竞态）。
+type RequestOpt func(*requestOpts)
+
+type requestOpts struct {
+	toolName     string
+	digest       string           // v10.0.2（P0-01）：完整 ActionRequest 摘要入工单
+	approvalSink func(id string)  // v10.0.2（P0-01）：捕获本请求创建的审批工单 ID（禁止重新扫描绑定）
+}
+
+// WithTool 标记本次审批对应的执行通道（AllowedActions 白名单枚举精确匹配）。
+func WithTool(name string) RequestOpt { return func(o *requestOpts) { o.toolName = name } }
+
+// WithDigest v10.0.2（P0-01）：工单 ActionDigest 使用完整 ActionRequest 摘要——
+// 审批与 Permit 绑定同一摘要（禁止审批三字段摘要与 Permit 完整摘要两套口径）。
+func WithDigest(d string) RequestOpt { return func(o *requestOpts) { o.digest = d } }
+
+// WithApprovalSink v10.0.2（P0-01）：捕获本请求创建的审批工单 ID——
+// Permit 签发只允许绑定本请求的工单（禁止通过重新查询相似审批完成绑定）。
+func WithApprovalSink(fn func(id string)) RequestOpt { return func(o *requestOpts) { o.approvalSink = fn } }
+
+func requestTool(opts []RequestOpt) string {
+	return requestOptsOf(opts).toolName
+}
+
+func requestOptsOf(opts []RequestOpt) *requestOpts {
+	o := &requestOpts{}
+	for _, op := range opts {
+		op(o)
+	}
+	return o
+}
+
+func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk string, opts ...RequestOpt) (string, error) {
+	o := requestOptsOf(opts)
+	reqTool := o.toolName
 	ap := &store.Approval{
 		ProjectID: projectID,
 		Stage:     stage,
@@ -241,15 +305,23 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 		Mode:      "manual",
 		// v8.8.0 P0-03（方案 §4.2）：签发即绑定参数摘要/授权版本/有效期——变参=新摘要=新工单，
 		// 授权版本变化联动失效，过期批准拒绝（Decide）。默认单次审批口径（MaxExecutionCount=1）。
+		// v10.0.2（P0-01）：WithDigest 提供时工单保存完整 ActionRequest 摘要（审批与 Permit 同一口径）。
 		ActionDigest:      approvalDigest(stage, action, risk),
 		AuthVersion:       approvalAuthVersion(a.store, projectID),
 		MaxExecutionCount: 1,
+	}
+	if o.digest != "" {
+		ap.ActionDigest = o.digest
 	}
 	exp := time.Now().Add(approvalTTL)
 	ap.ExpiresAt = &exp
 	id, err := a.store.AddApproval(ap)
 	if err != nil {
 		return "", err
+	}
+	// v10.0.2（P0-01）：工单 ID 直捕——Permit 只绑定本请求创建的工单。
+	if o.approvalSink != nil {
+		o.approvalSink(id)
 	}
 
 	// L0 只读侦察：无论策略如何都即时自动放行（不入人工队列），工单留痕。
@@ -268,7 +340,7 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 
 	// v9.2.1（方案 §6.3 卡门旁路修复）：redteam 档高影响类动作在预批准/自动批准路径前
 	// 须持有效任务卡（项目级开关不等于逐任务授权）。
-	if gerr := a.rtCardGateForRequest(projectID, action); gerr != nil {
+	if gerr := a.rtCardGateForRequest(projectID, action, reqTool); gerr != nil {
 		now := time.Now()
 		ap.Mode = "auto"
 		ap.Status = "rejected"
@@ -307,12 +379,12 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 		ap.DecidedAt = &now
 		ap.DecidedBy = "auto-policy"
 		// v9.5.1（方案 V1.0 §4.4 B2）：批准即原子消费——工单单次语义落为真实状态。
+		// v10.0.1（P1-02）：红队卡配额不再在审批时扣减——迁移到实际执行入口原子消费
+		//（预留→审批→执行前消费→执行→结果；Permit 消费失败/执行失败零消耗）。
 		ap.ExecutionCount = 1
 		if err := a.store.SaveApproval(ap); err != nil {
 			return "", err
 		}
-		// v9.7.0（方案 V1.1 §4.5 D7）：配额扣减迁移到批准后（拒绝/超时零消耗）。
-		a.consumeRTCardIfApplicable(projectID, action, stage)
 		a.bus.Publish(projectID, "approval", ap)
 		a.logStream(projectID, stage, fmt.Sprintf("⚙ 已自动批准 [%s]（策略=%s，单次消费）：%s", risk, policy, firstLineText(action)))
 		return "auto-approved", nil
@@ -390,25 +462,36 @@ func (a *Approver) Request(ctx context.Context, projectID, stage, action, risk s
 //（all 策略/预批准档）在 redteam 档下对高影响类动作同样须持有效任务卡——项目级开关
 // 不等于逐任务授权（红队模式不等于关闭限制）。production_safe 档与 manual 策略不经此门。
 
-// consumeRTCardIfApplicable v9.7.0（方案 V1.1 §4.5 D7）：批准后按动作类别扣红队卡配额
-//（manual 批准路径与 auto 路径共用；拒绝/超时零消耗）。
-func (a *Approver) consumeRTCardIfApplicable(projectID, action, stage string) {
+// ConsumeRTCardForExecution v10.0.2（P1-01）：实际执行入口的红队卡配额原子消费——
+// 返回 error：配额不存在/超限/过期/撤销/匹配失败必须阻断执行（v10.0.1 缺陷：失败仅记日志）。
+// 在 Permit 消费之后、沙箱执行之前调用；拒绝/审批路径零消耗，每次真实执行消费一次。
+func (a *Approver) ConsumeRTCardForExecution(projectID, action, stage, toolName string) error {
+	return a.consumeRTCardIfApplicable(projectID, action, stage, toolName)
+}
+
+// consumeRTCardIfApplicable v9.7.0（方案 V1.1 §4.5 D7）：按动作类别扣红队卡配额
+//（v10.0.2 起仅在执行入口调用；含 ToolName 枚举精确匹配；失败返回 error 阻断）。
+func (a *Approver) consumeRTCardIfApplicable(projectID, action, stage, toolName string) error {
 	if o_profileOfProject(a.store, projectID) != "redteam" {
-		return
+		return nil
 	}
 	category := rtActionCategory(action)
 	if category == "" || strings.HasPrefix(strings.TrimSpace(action), "红队授权任务卡") {
-		return
+		return nil
 	}
-	if card, merr := matchRedTeamAuth(a.store, projectID, RTActionRequest{
+	card, merr := matchRedTeamAuth(a.store, projectID, RTActionRequest{
 		Category: category, Targets: extractActionTargets(action),
 		ActionDigest: extractActionDigest(action), ImpactLevel: extractImpactLevel(action),
-		ActionText: action,
-	}); merr == "" && card != nil {
-		if errTxt := ConsumeRedTeamCard(a.store, projectID, card.ID); errTxt != "" {
-			a.logStream(projectID, stage, "⚠ 红队卡配额扣减失败："+errTxt)
-		}
+		ActionText: action, ToolName: toolName,
+	})
+	if merr != "" {
+		return fmt.Errorf("RT_CARD_MATCH_FAILED(%s)——红队档动作无有效任务卡授权", merr)
 	}
+	if errTxt := ConsumeRedTeamCard(a.store, projectID, card.ID); errTxt != "" {
+		a.logStream(projectID, stage, "⛔ 红队卡配额扣减失败（阻断执行）："+errTxt)
+		return fmt.Errorf("%s", errTxt)
+	}
+	return nil
 }
 
 // o_profileOfProject 项目执行档查询（Approver 侧无 GetProject 缓存）。
@@ -419,7 +502,7 @@ func o_profileOfProject(st *store.Store, projectID string) string {
 	return "production_safe"
 }
 
-func (a *Approver) rtCardGateForRequest(projectID, action string) error {
+func (a *Approver) rtCardGateForRequest(projectID, action, toolName string) error {
 	p, err := a.store.GetProject(projectID)
 	if err != nil || o_profileOf(p.ExecutionProfile) != "redteam" {
 		return nil
@@ -433,7 +516,7 @@ func (a *Approver) rtCardGateForRequest(projectID, action string) error {
 	if _, readErr := matchRedTeamAuth(a.store, projectID, RTActionRequest{
 		Category: category, Targets: extractActionTargets(action),
 		ActionDigest: extractActionDigest(action), ImpactLevel: extractImpactLevel(action),
-		ActionText: action,
+		ActionText: action, ToolName: toolName,
 	}); readErr != "" {
 		return fmt.Errorf("%s——红队模式不等于关闭限制（§6.3）：record_rt_card 建卡并经审批批准后重试，或拆分为只读/存在性证明形态", readErr)
 	}
@@ -554,18 +637,15 @@ func (a *Approver) engineAdjudicate(projectID, action, risk string) (string, str
 	if profile == "redteam" {
 		// v9.2.0（方案 §6.3）：红队任务卡门——高影响类动作须持有效任务卡（红队模式不等于
 		// 关闭限制；持久化/横向/高影响动作必须是显式的独立授权任务）。非高影响类照旧放行。
-		// v9.7.0 D7：预检查不消费；批准分支消费配额（拒绝/超时零消耗）。
+		// v10.0.1（P1-02）：裁决只校验卡有效性，不消费配额——配额在实际执行入口
+		// 原子消费（预留→审批→执行前消费→执行；Permit 失败/执行失败零消耗）。
 		if category := rtActionCategory(action); category != "" && !strings.HasPrefix(strings.TrimSpace(action), "红队授权任务卡") {
-			card, readErr := matchRedTeamAuth(a.store, projectID, RTActionRequest{
+			if _, readErr := matchRedTeamAuth(a.store, projectID, RTActionRequest{
 				Category: category, Targets: extractActionTargets(action),
 				ActionDigest: extractActionDigest(action), ImpactLevel: extractImpactLevel(action),
 				ActionText: action,
-			})
-			if readErr != "" {
+			}); readErr != "" {
 				return "denied", readErr + "——红队模式不等于关闭限制：record_rt_card 建卡并经审批批准后重试，或拆分为只读/存在性证明形态"
-			}
-			if errTxt := ConsumeRedTeamCard(a.store, projectID, card.ID); errTxt != "" {
-				return "denied", errTxt + "（fail-closed）"
 			}
 		}
 		return "approved", "ENGINE_L2_REDTEAM"

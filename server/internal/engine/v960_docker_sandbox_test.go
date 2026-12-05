@@ -22,18 +22,32 @@ func dockerSkip(t *testing.T) {
 	if c.Run() != nil {
 		t.Skip("docker daemon 不可用")
 	}
-	// 镜像守卫：SBX 验收需要本地已构建 jiutouniao:latest（CI/裸机通常没有）——
-	// 缺失时 Skip 而非 FAIL，与「不可用即如实标注」的测试契约一致。
-	if exec.Command("docker", "image", "inspect", "jiutouniao:latest").Run() != nil {
+	// v10.0.1（P0-01）：镜像守卫双模——CI 显式设置 JT_SBX_TEST_IMAGE（构建后强制存在，
+	// 缺失即 FAIL，不允许 SKIP 冒充 PASS）；本地开发未设置时按原契约 Skip 并如实标注。
+	if img := os.Getenv("JT_SBX_TEST_IMAGE"); img != "" {
+		if exec.Command("docker", "image", "inspect", img).Run() != nil {
+			t.Fatalf("JT_SBX_TEST_IMAGE=%s 已声明但镜像不存在——CI 镜像构建步骤失效", img)
+		}
+		return
+	}
+	if exec.Command("docker", "image", "inspect", sbxTestImage()).Run() != nil {
 		t.Skip("jiutouniao:latest 镜像不存在——SBX 容器级验收需先 docker compose build")
 	}
+}
+
+// sbxTestImage SBX 容器级验收镜像（JT_SBX_TEST_IMAGE 覆盖；CI 用 Dockerfile.sandbox-test 构建）。
+func sbxTestImage() string {
+	if img := os.Getenv("JT_SBX_TEST_IMAGE"); img != "" {
+		return img
+	}
+	return "jiutouniao:latest"
 }
 
 // TestSBX01HostDataInvisible SBX-01：容器读不到宿主敏感路径（仅任务目录可见）。
 func TestSBX01HostDataInvisible(t *testing.T) {
 	dockerSkip(t)
 	root := t.TempDir()
-	r := NewDockerSandboxRunner(root, "jiutouniao:latest", "none")
+	r := NewDockerSandboxRunner(root, sbxTestImage(), "none")
 	h, err := r.Prepare(context.Background(), "sbx01", "P-SBX")
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +71,7 @@ func TestSBX01HostDataInvisible(t *testing.T) {
 func TestSBX02TaskDirsIsolated(t *testing.T) {
 	dockerSkip(t)
 	root := t.TempDir()
-	r := NewDockerSandboxRunner(root, "jiutouniao:latest", "none")
+	r := NewDockerSandboxRunner(root, sbxTestImage(), "none")
 	hA, _ := r.Prepare(context.Background(), "sbx02a", "P-SBX")
 	defer hA.Destroy(context.Background())
 	hB, _ := r.Prepare(context.Background(), "sbx02b", "P-SBX")
@@ -77,7 +91,7 @@ func TestSBX02TaskDirsIsolated(t *testing.T) {
 func TestSBX03CapabilityDrop(t *testing.T) {
 	dockerSkip(t)
 	root := t.TempDir()
-	r := NewDockerSandboxRunner(root, "jiutouniao:latest", "none")
+	r := NewDockerSandboxRunner(root, sbxTestImage(), "none")
 	h, _ := r.Prepare(context.Background(), "sbx03", "P-SBX")
 	defer h.Destroy(context.Background())
 	// mknod 需要 CAP_MKNOD——cap-drop ALL 后必须失败
@@ -91,7 +105,7 @@ func TestSBX03CapabilityDrop(t *testing.T) {
 func TestSBX04TimeoutKillsContainer(t *testing.T) {
 	dockerSkip(t)
 	root := t.TempDir()
-	r := NewDockerSandboxRunner(root, "jiutouniao:latest", "none")
+	r := NewDockerSandboxRunner(root, sbxTestImage(), "none")
 	h, _ := r.Prepare(context.Background(), "sbx04", "P-SBX")
 	defer h.Destroy(context.Background())
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -107,7 +121,7 @@ func TestSBX04TimeoutKillsContainer(t *testing.T) {
 func TestSBX06NetworkBlocked(t *testing.T) {
 	dockerSkip(t)
 	root := t.TempDir()
-	r := NewDockerSandboxRunner(root, "jiutouniao:latest", "none")
+	r := NewDockerSandboxRunner(root, sbxTestImage(), "none")
 	h, _ := r.Prepare(context.Background(), "sbx06", "P-SBX")
 	defer h.Destroy(context.Background())
 	// 容器内无网络工具时用 python（主镜像含 python3）

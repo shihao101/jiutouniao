@@ -9,14 +9,14 @@
     <template v-else>
       <div class="card">
         <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
-          <span class="flt" :class="{on: flt==='all'}" @click="flt='all'">全部</span>
-          <span class="flt" :class="{on: flt==='ALLOW'}" @click="flt='ALLOW'">放行 {{ cnt.allow }}</span>
-          <span class="flt" :class="{on: flt==='DENY'}" @click="flt='DENY'">拒绝 {{ cnt.deny }}</span>
-          <span class="flt" :class="{on: flt==='WAIT_APPROVAL'}" @click="flt='WAIT_APPROVAL'">待审批 {{ cnt.wait }}</span>
+          <span class="type-pill" :class="{on: flt==='all'}" @click="flt='all'">全部</span>
+          <span class="type-pill" :class="{on: flt==='ALLOW'}" @click="flt='ALLOW'">放行 {{ cnt.allow }}</span>
+          <span class="type-pill" :class="{on: flt==='DENY'}" @click="flt='DENY'">拒绝 {{ cnt.deny }}</span>
+          <span class="type-pill" :class="{on: flt==='WAIT_APPROVAL'}" @click="flt='WAIT_APPROVAL'">待审批 {{ cnt.wait }}</span>
           <input v-model="q" placeholder="搜索动作/原因码/任务/关联ID…" style="flex:1;min-width:180px;max-width:320px">
         </div>
         <div v-if="err" style="color:var(--gold);font-size:12.5px;margin-bottom:8px">{{ err }}</div>
-        <table v-if="filtered.length" class="grid">
+        <div class="table-wrap"><table v-if="filtered.length" class="grid">
           <thead>
             <tr><th>时间</th><th>决策</th><th>动作</th><th>原因码</th><th>引擎</th><th>任务</th><th>关联ID</th><th>Actor</th></tr>
           </thead>
@@ -32,8 +32,8 @@
               <td style="font-size:11.5px;color:var(--muted)">{{ e.actor || '—' }}</td>
             </tr>
           </tbody>
-        </table>
-        <p v-else style="color:var(--muted);font-size:12.5px;margin:4px 0">暂无审计事件——引擎网关首次裁决（放行/拒绝/待审批）后在此可见，追加写入不可篡改。</p>
+        </table></div>
+        <p v-if="!filtered.length" style="color:var(--muted);font-size:12.5px;margin:4px 0">暂无审计事件——引擎网关首次裁决（放行/拒绝/待审批）后在此可见，追加写入不可篡改。</p>
       </div>
     </template>
   </div>
@@ -82,6 +82,4 @@ onMounted(load)
 .grid{width:100%;font-size:12.5px;border-collapse:collapse}
 .grid th{text-align:left;color:var(--muted);font-weight:500;padding:5px 8px;border-bottom:1px solid var(--border)}
 .grid td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}
-.flt{padding:2px 10px;border-radius:var(--r-full);background:var(--bg3);color:var(--text2);font-size:11.5px;cursor:pointer}
-.flt.on{background:var(--grad-nav);color:var(--accent2)}
 </style>

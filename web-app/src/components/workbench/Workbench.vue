@@ -43,12 +43,14 @@ onUnmounted(() => clearInterval(boardPoll))
 <style scoped>
 .wb-wrap{display:flex;flex-direction:column;height:calc(100vh - 46px);overflow:hidden}
 .paused-banner{background:rgba(210,153,34,.12);border-bottom:1px solid rgba(210,153,34,.4);color:var(--text);font-size:12px;padding:6px 14px}
-/* v2.3.0 三栏协调：左 208 / 中 flex / 右 368，统一 40px 面板头与列背景层次（左緅右浅，中为主） */
+/* v2.3.0 三栏协调；v10.1 企业风：左 240 / 中 flex / 右 420（1500 内 380，1200 内收起右栏，900 内收起左栏） */
 .wb{display:flex;flex:1;min-height:0;overflow:hidden}
-.wb-left{width:208px;flex-shrink:0;border-right:1px solid var(--border);overflow-y:auto;background:var(--bg2)}
+.wb-left{width:240px;flex-shrink:0;border-right:1px solid var(--border);overflow-y:auto;background:var(--bg2)}
 .wb-center{flex:1;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--border)}
-/* v7.4.1：右栏加宽（368→452，页签七项竖线分隔后不再拥挤） */
-.wb-right{width:452px;flex-shrink:0;display:flex;flex-direction:column;overflow:hidden;background:var(--bg2)}
-@media (max-width:1280px){ .wb-right{width:404px} }
-@media (max-width:1100px){ .wb-right{width:348px} .wb-left{width:172px} }
+.wb-right{width:420px;flex-shrink:0;display:flex;flex-direction:column;overflow:hidden;background:var(--bg2)}
+@media (max-width:1500px){ .wb-right{width:380px} }
+/* v10.0.2（UI-01 修复）：选择器对齐真实 DOM 类名 .wb；
+   ≤1200px 右栏收起（中栏让位）、≤900px 左栏收起（阶段流水线在仪表盘/任务中心仍可见） */
+@media (max-width:1200px){ .wb-right{display:none} }
+@media (max-width:900px){ .wb-left{display:none} }
 </style>

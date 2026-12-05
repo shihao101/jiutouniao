@@ -117,26 +117,34 @@ func main() {
 	// v9.6.0（方案 V1.0 P0-04 R3）：容器级沙箱装配——生产模式（sandbox_required）必须
 	// 就绪，否则 SBX-07 自检拒绝启动项目；开发模式缺省不装配（LocalExecutor 渐进迁移）。
 	if cfg.Engine.SandboxRequired {
-		orch.SetSandboxRunner(engine.NewDockerSandboxRunner(cfg.DataDir, cfg.Engine.SandboxImage, cfg.Engine.SandboxNetwork))
-		log.Printf("容器级沙箱已装配（image=%s network=%s）", cfg.Engine.SandboxImage, cfg.Engine.SandboxNetwork)
+		runner := engine.NewDockerSandboxRunnerWithHostRoot(cfg.DataDir,
+			cfg.Engine.SandboxHostWorkspaceRoot, cfg.Engine.SandboxImage, cfg.Engine.SandboxNetwork)
+		runner.ToolsVolume = cfg.Engine.SandboxToolsVolume
+		runner.InstallNetwork = cfg.Engine.SandboxInstallNetwork
+		orch.SetSandboxRunner(runner)
+		// v10.0.2（P0-03）：启动期 daemon 健康检查——失败必须明确报告原因（fail-closed
+		// 在项目启动时强制拒绝；此处提前暴露连接问题避免首个任务才失败）。
+		if err := engine.DockerDaemonHealthCheckPublic(); err != nil {
+			log.Printf("⚠ 沙箱 Docker daemon 健康检查失败：%v——生产模式项目启动将被拒绝（SBX-07 fail-closed）；"+
+				"请配置 DOCKER_HOST 或挂载 docker.sock（风险与边界见 docs/DEPLOY-v10.0.1.md）", err)
+		} else {
+			log.Printf("容器级沙箱已装配（image=%s network=%s host_root=%s）daemon 连接正常",
+				cfg.Engine.SandboxImage, cfg.Engine.SandboxNetwork, cfg.Engine.SandboxHostWorkspaceRoot)
+		}
+	} else if cfg.Engine.SandboxHostWorkspaceRoot != "" || cfg.Engine.SandboxImage != "" {
+		log.Printf("开发模式：sandbox_required=false——命令经 LocalExecutor 在主容器内执行（非沙箱隔离，生产部署必须显式开启 sandbox_required）")
 	}
 	if err != nil {
 		log.Fatalf("初始化编排器: %v", err)
+	}
 
 	// v8.3.4（ContextSlim 集成）：cslim CLI 路径探测——PATH 中可用时启用工具感知语义压缩
-		// v8.3.4（ContextSlim 集成）：cslim CLI 路径探测——PATH 中可用时启用工具感知语义压缩
-	var cslimBin string
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		cand := filepath.Join(dir, "cslim")
-		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
-			cslimBin = cand
-			break
-		}
-	}
-	if cslimBin != "" {
+	// BUG-V101-001 修复（v10.1.0 全流程验证）：此前本段被包在上面的 if err != nil 分支内
+	// （其首语句 log.Fatalf 即退出），成为不可达死代码——cslim 已安装但压缩恒不生效。
+	// 现移出分支：编排器初始化成功后无条件探测（cslim 缺失时 fail-open，行为不变）。
+	if cslimBin := findCslimBin(); cslimBin != "" {
 		orch.SetCslimPath(cslimBin)
 		log.Printf("[engine] cslim 工具感知压缩已启用: %s", cslimBin)
-	}
 	}
 
 	cryptKey, err := crypto.LoadOrCreateKey(filepath.Join(cfg.DataDir, "secret.key"))
@@ -254,7 +262,11 @@ func main() {
 					}
 				}
 			}
-			_ = st.SaveProject(p)
+			if err := st.SaveProject(p); err != nil {
+				// BUG-V101-007 修复（历史 BUG-CAND-24）：启动恢复落盘失败不再静默——
+				// 该状态置位是断点续跑的依据，丢失会导致重启后任务状态与库不一致。
+				log.Printf("启动恢复 SaveProject 失败 project=%s err=%v", p.ID, err)
+			}
 			orch.LogStartupRecovery(p)
 			n++
 			recovered = append(recovered, p.ID)
@@ -283,7 +295,7 @@ func main() {
 	}
 
 	log.Printf("Web 认证：账号 %s + 验证码登录（API 直连令牌=%t）", cfg.AdminUser, cfg.AuthToken != "")
-	log.Printf("九头鸟（鬼車）v%s 已就绪：http://localhost%s", version.App, cfg.Listen)
+	log.Printf("九头鸟（鬼車）v%s 已就绪：http://%s", version.App, cfg.Listen) // BUG-002：修复 localhost 与 listen 无分隔拼接
 	// v8.2.0 E8（三视角审计·工程 D2）：显式超时 + 全局 body 限制——零值 Server 无
 	// ReadHeaderTimeout（Slowloris 可长期占住连接）；WS 在 Upgrade 后脱离超时语义不受影响。
 	srv := &http.Server{
@@ -293,4 +305,17 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 	log.Fatal(srv.ListenAndServe())
+}
+
+// findCslimBin BUG-V101-001（v10.1.0 全流程验证）：cslim CLI 路径探测。
+// 在 PATH 中逐目录查找可执行文件 cslim；缺失/仅目录时返回空（fail-open，
+// receipts.go 对 cslimPath=="" 直接走原 TruncateSmart 路径，行为不变）。
+func findCslimBin() string {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		cand := filepath.Join(dir, "cslim")
+		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+			return cand
+		}
+	}
+	return ""
 }

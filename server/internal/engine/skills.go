@@ -108,6 +108,21 @@ func LoadSkills(dir string) (*SkillRegistry, error) {
 		reg.skills[s.ID] = s
 	}
 	reg.loadManifest(dir)
+	// v10.0.1（P1-04）：Schema 运行时校验——全量技能 inputs/outputs 结构校验与
+	// timeout_budget 边界检查；非法技能从注册表移除（不可进入 Get/Bundle/Search 路由）。
+	for id, sk := range reg.skills {
+		var schemaErr error
+		if schemaErr = skillSchemaValidate(sk.InputsSchema); schemaErr == nil {
+			schemaErr = skillSchemaValidate(sk.OutputsSchema)
+		}
+		if schemaErr == nil && sk.TimeoutBudget > 86400 {
+			schemaErr = fmt.Errorf("timeout_budget %d 超 24h 上限", sk.TimeoutBudget)
+		}
+		if schemaErr != nil {
+			delete(reg.skills, id)
+			log.Printf("技能路由拒绝（P1-04 fail-closed）：%s——%v", id, schemaErr)
+		}
+	}
 	// 内容漂移告警（不阻断加载；治理动作=重跑 gen_skill_manifest.py）
 	for id, sk := range reg.skills {
 		if meta, ok := reg.manifest[id]; ok && meta.ContentDigest != "" && meta.ContentDigest != sk.ContentDigest {
@@ -719,4 +734,126 @@ func (r *SkillRegistry) indexLine(id string) string {
 		}
 	}
 	return line + "\n"
+}
+
+// ---------- v10.0.1（P1-04）Skills Schema 运行时校验 ----------
+
+// skillKnownTypes JSON Schema 已知类型集（结构校验白名单；未知类型 fail-closed 拒绝）。
+var skillKnownTypes = map[string]bool{
+	"string": true, "number": true, "integer": true, "boolean": true,
+	"object": true, "array": true, "null": true,
+}
+
+// skillSchemaValidate inputs/outputs_schema 结构校验（加载时全量执行）：
+// type 必须为已知 JSON Schema 类型；properties 子项递归；required 必须字符串数组；
+// 非法 schema 的技能不得进入生产路由（fail-closed）。
+func skillSchemaValidate(schema map[string]any) error {
+	if schema == nil {
+		return nil // 未声明 schema 合法（可选契约）
+	}
+	return skillSchemaValidateNode("schema", schema)
+}
+
+func skillSchemaValidateNode(path string, node map[string]any) error {
+	if t, ok := node["type"]; ok {
+		ts, _ := t.(string)
+		if !skillKnownTypes[ts] {
+			return fmt.Errorf("%s: 未知 type %q", path, ts)
+		}
+	}
+	if req, ok := node["required"]; ok && req != nil {
+		arr, isArr := req.([]any)
+		if !isArr {
+			return fmt.Errorf("%s: required 必须为字符串数组", path)
+		}
+		for _, it := range arr {
+			if _, ok := it.(string); !ok {
+				return fmt.Errorf("%s: required 含非字符串项", path)
+			}
+		}
+	}
+	if props, ok := node["properties"].(map[string]any); ok {
+		for name, p := range props {
+			pm, ok := p.(map[string]any)
+			if !ok {
+				return fmt.Errorf("%s.properties.%s: 必须为对象", path, name)
+			}
+			if err := skillSchemaValidateNode(path+".properties."+name, pm); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// ValidateSkillInputs 执行前输入校验（P1-04：required 缺失/类型不符拒绝）。
+func ValidateSkillInputs(sk *Skill, args map[string]any) error {
+	if sk == nil || sk.InputsSchema == nil {
+		return nil
+	}
+	return skillValidateAgainst(sk.ID, sk.InputsSchema, args)
+}
+
+// ValidateSkillOutputs 执行后输出校验。
+func ValidateSkillOutputs(sk *Skill, out map[string]any) error {
+	if sk == nil || sk.OutputsSchema == nil {
+		return nil
+	}
+	return skillValidateAgainst(sk.ID, sk.OutputsSchema, out)
+}
+
+func skillValidateAgainst(id string, schema map[string]any, data map[string]any) error {
+	if err := skillSchemaValidate(schema); err != nil {
+		return fmt.Errorf("技能 %s schema 非法（fail-closed）: %w", id, err)
+	}
+	if req, ok := schema["required"].([]any); ok {
+		for _, it := range req {
+			key, _ := it.(string)
+			if _, present := data[key]; !present {
+				return fmt.Errorf("技能 %s 输入缺少必填字段 %q", id, key)
+			}
+		}
+	}
+	if props, ok := schema["properties"].(map[string]any); ok {
+		for key, p := range props {
+			pm, _ := p.(map[string]any)
+			if pm == nil {
+				continue
+			}
+			v, present := data[key]
+			if !present {
+				continue
+			}
+			want, _ := pm["type"].(string)
+			if !skillTypeMatches(want, v) {
+				return fmt.Errorf("技能 %s 字段 %q 类型不符（期望 %s）", id, key, want)
+			}
+		}
+	}
+	return nil
+}
+
+func skillTypeMatches(want string, v any) bool {
+	switch want {
+	case "", "object":
+		return want != "" || true
+	case "string":
+		_, ok := v.(string)
+		return ok
+	case "number", "integer":
+		f, ok := v.(float64)
+		if !ok {
+			return false
+		}
+		return want != "integer" || f == float64(int64(f))
+	case "boolean":
+		_, ok := v.(bool)
+		return ok
+	case "array":
+		_, ok := v.([]any)
+		return ok
+	case "null":
+		return v == nil
+	}
+	return false
 }

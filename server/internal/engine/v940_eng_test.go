@@ -29,13 +29,17 @@ func v940EngOrch(t *testing.T) (*Orchestrator, *store.Store, *store.Project) {
 	return o, st, p
 }
 
-// TestENG06GatewayDenyNotSuccess ENG-06：范围外动作经 Gateway 得 DENY → 引擎结果 denied。
+// TestENG06GatewayDenyNotSuccess ENG-06：范围外动作经统一 PEP 得 DENY → 引擎结果 denied。
+// v10.0.2（P0-05）：DENY 语义在真实 Action Payload 上验证（空载直接 BLOCKED EMPTY_PAYLOAD）。
 func TestENG06GatewayDenyNotSuccess(t *testing.T) {
 	o, _, p := v940EngOrch(t)
 	reg := o.engineRegistry()
 	e := reg.ForStage("s4")
 	task := &EngineTask{ID: "T-ENG6", ProjectID: p.ID, Stage: "s4", Target: p.Target,
-		Gateway: &TaskGateway{o: o, ProjectID: p.ID}}
+		Gateway: &TaskGateway{o: o, ProjectID: p.ID},
+		Payload: &EnginePayload{Action: &ActionSpec{
+			Name: "越界探测", Command: "curl -s https://out-of-scope.example.net/admin",
+			CoverageEndpoint: "/admin", VulnClass: "越权"}}}
 	plan := &ExecutionPlan{Engine: e.Name(), Stage: "s4",
 		Steps: []string{"curl -s https://out-of-scope.example.net/admin"}}
 	res, err := e.Execute(task, plan)
@@ -43,7 +47,7 @@ func TestENG06GatewayDenyNotSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.Status != "denied" {
-		t.Fatalf("ENG-06 Gateway DENY 后引擎不得报告成功，实得 Status=%s（reason=%s）", res.Status, res.ReasonCode)
+		t.Fatalf("ENG-06 PEP DENY 后引擎不得报告成功，实得 Status=%s（reason=%s）", res.Status, res.ReasonCode)
 	}
 	if strings.TrimSpace(res.ReasonCode) == "" {
 		t.Fatal("denied 必须携带 reason_code")
@@ -56,7 +60,10 @@ func TestENG06GatewayAllowSucceeds(t *testing.T) {
 	reg := o.engineRegistry()
 	e := reg.ForStage("s4")
 	task := &EngineTask{ID: "T-ENG6B", ProjectID: p.ID, Stage: "s4", Target: p.Target,
-		Gateway: &TaskGateway{o: o, ProjectID: p.ID}}
+		Gateway: &TaskGateway{o: o, ProjectID: p.ID},
+		Payload: &EnginePayload{Action: &ActionSpec{
+			Name: "被动核查", Command: "echo passive-recon-check",
+			PositiveObs: "passive-recon-check", CoverageEndpoint: "/check", VulnClass: "信息泄露"}}}
 	plan := &ExecutionPlan{Engine: e.Name(), Stage: "s4",
 		Steps: []string{"echo passive-recon-check"}}
 	res, err := e.Execute(task, plan)
@@ -64,10 +71,18 @@ func TestENG06GatewayAllowSucceeds(t *testing.T) {
 		t.Fatal(err)
 	}
 	if res.Status != "succeeded" {
-		t.Fatalf("ALLOW 路径应 succeeded（真实治理链裁决），实得 %s（%s）", res.Status, res.ReasonCode)
+		t.Fatalf("ALLOW 路径应 succeeded（统一治理链真实执行），实得 %s（%s）", res.Status, res.ReasonCode)
 	}
-	if len(res.RefNotes) == 0 || !strings.Contains(strings.Join(res.RefNotes, ","), "工单") {
-		t.Fatalf("授权消费必须留工单引用: %+v", res.RefNotes)
+	// v10.0.2（P0-02）：治理消费以 Permit 留痕（工单绑定 + 消费状态）
+	perms, _ := o.store.ListPermits(p.ID)
+	bound := false
+	for _, pm := range perms {
+		if pm.Status == "consumed" && pm.ApprovalID != "" {
+			bound = true
+		}
+	}
+	if !bound {
+		t.Fatal("ALLOW 路径必须留 Permit 消费留痕（审批绑定）")
 	}
 }
 

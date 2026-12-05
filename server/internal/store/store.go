@@ -316,17 +316,18 @@ type Approval struct {
 
 // EvidenceRecord 证据链单条记录（对应贯穿线一：全程记录）。
 type EvidenceRecord struct {
-	ID         string    `json:"id"`
-	ProjectID  string    `json:"project_id"`
-	Stage      string    `json:"stage"`
-	Type       string    `json:"type"` // command/file/finding/approval/stage
-	Input      string    `json:"input"`
-	Output     string    `json:"output,omitempty"`
-	Risk       string    `json:"risk,omitempty"`
-	ApprovedBy string    `json:"approved_by,omitempty"` // auto / 人工ID
-	ExitCode   int       `json:"exit_code,omitempty"`
-	DurationMs int64     `json:"duration_ms,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID            string    `json:"id"`
+	ProjectID     string    `json:"project_id"`
+	Stage         string    `json:"stage"`
+	Type          string    `json:"type"` // command/file/finding/approval/stage
+	Input         string    `json:"input"`
+	Output        string    `json:"output,omitempty"`
+	Risk          string    `json:"risk,omitempty"`
+	ApprovedBy    string    `json:"approved_by,omitempty"` // auto / 人工ID / permit-gate
+	CorrelationID string    `json:"correlation_id,omitempty"` // v10.0.2（P1-03）：动作全链路关联标识
+	ExitCode      int       `json:"exit_code,omitempty"`
+	DurationMs    int64     `json:"duration_ms,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 // Subtask 阶段内子任务（PentAGI task/subtask 双层模型移植）：
@@ -1320,11 +1321,14 @@ type AttackNode struct {
 	Label    string `json:"label"`
 }
 
-// AttackEdge 攻击图边。
+// AttackEdge 攻击图边（v10.0.2 P0-06：每条边必须具有来源依据——
+// Source=依据类型（finding-evidence），EvidenceRef=证据/发现标识，可追溯）。
 type AttackEdge struct {
-	From string `json:"from"`
-	To   string `json:"to"`
-	Kind string `json:"kind"` // primitive-grant/auth-boundary/pivot
+	From        string `json:"from"`
+	To          string `json:"to"`
+	Kind        string `json:"kind"` // primitive-grant/auth-boundary/pivot
+	Source      string `json:"source,omitempty"`
+	EvidenceRef string `json:"evidence_ref,omitempty"`
 }
 
 // ---------- 规范领域模型（v9.5.0 方案 V1.0 §8.1 R6） ----------
@@ -1412,17 +1416,21 @@ func (s *Store) ListAuditEvents(projectID string) ([]*AuditEventRecord, error) {
 
 // PermitRecord 执行许可：PEP 批准后签发、执行器消费的凭据（摘要/审批/时效/单次）。
 type PermitRecord struct {
-	PermitID      string    `json:"permit_id"` // pm- 前缀
-	ProjectID     string    `json:"project_id"`
-	Stage         string    `json:"stage"`
-	ApprovalID    string    `json:"approval_id"`
-	ActionDigest  string    `json:"action_digest"`
-	Risk          string    `json:"risk"`
-	IssuedAt      time.Time `json:"issued_at"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	MaxExecutions int       `json:"max_executions"`
-	ConsumedCount int       `json:"consumed_count"`
-	Status        string    `json:"status"` // active/consumed/expired/revoked
+	PermitID        string    `json:"permit_id"` // pm- 前缀
+	ProjectID       string    `json:"project_id"`
+	Stage           string    `json:"stage"`
+	ApprovalID      string    `json:"approval_id"`
+	ActionDigest    string    `json:"action_digest"` // v10.0.2（P0-01）：完整 SHA-256（64 hex）
+	Risk            string    `json:"risk"`
+	TaskID          string    `json:"task_id,omitempty"`          // v10.0.2（P0-01）：动作任务绑定
+	CorrelationID   string    `json:"correlation_id,omitempty"`   // v10.0.2（P1-03）：全链路关联标识
+	ActionID        string    `json:"action_id,omitempty"`        // v10.0.2（P0-01）：动作标识绑定
+	ScopeROEVersion string    `json:"scope_roe_version,omitempty"` // v10.0.2（P0-01）：授权版本快照（变化即拒绝消费）
+	IssuedAt        time.Time `json:"issued_at"`
+	ExpiresAt       time.Time `json:"expires_at"`
+	MaxExecutions   int       `json:"max_executions"`
+	ConsumedCount   int       `json:"consumed_count"`
+	Status          string    `json:"status"` // active/consumed/expired/revoked
 }
 
 // GetPermit 读取单条许可。
@@ -1460,6 +1468,7 @@ type GraphNodeSnapshot struct {
 	IdentityKey string     `json:"identity_key,omitempty"`
 	LeaseOwner  string     `json:"lease_owner,omitempty"`
 	LeaseUntil  *time.Time `json:"lease_until,omitempty"`
+	Attempt     int        `json:"attempt,omitempty"` // v10.0.2（P0-07）：重试/执行次数（崩溃恢复与退避依据）
 	Labels      map[string]string `json:"labels,omitempty"`
 }
 
@@ -2711,4 +2720,18 @@ func (s *Store) LoadAllTaskGraphSnapshots(projectID string) ([]TaskGraphSnapshot
 		return nil
 	})
 	return out, err
+}
+
+// GetApprovalByDigest v10.0.2（P0-01 测试与审计辅助）：按项目+摘要定位审批工单。
+func (s *Store) GetApprovalByDigest(projectID, digest string) (*Approval, error) {
+	out, err := listBy[Approval](s, bucketApprovals, projectID)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range out {
+		if a.ActionDigest == digest {
+			return a, nil
+		}
+	}
+	return nil, fmt.Errorf("审批工单不存在（digest %s…）", digest[:min(12, len(digest))])
 }

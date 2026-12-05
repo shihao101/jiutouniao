@@ -12,7 +12,7 @@ const routes = [
   { path: '/timeline', component: () => import('./pages/TimelinePage.vue') },
   { path: '/tasks', component: () => import('./pages/TaskCenterPage.vue') },
   { path: '/engines', component: () => import('./pages/EngineCenterPage.vue') },
-  { path: '/approvals', component: () => import('./pages/ApprovalsPage.vue') },
+  { path: '/approvals', redirect: '/workbench' }, // v10.1：审批中心收编至工作台审批面板，旧直链重定向
   { path: '/evidence', component: () => import('./pages/EvidencePage.vue') },
   { path: '/sandbox', component: () => import('./pages/SandboxPage.vue') },
   { path: '/rt-cards', component: () => import('./pages/RTCardsPage.vue') },

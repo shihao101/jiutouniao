@@ -23,13 +23,13 @@ tags: 路由,索引,总览,s2,s3,s4,s5
 | 安全响应头缺口（CSP/HSTS/Cookie 属性/框架泄露，C-25 头面） | http-security-headers | tls-deep-audit |
 | 测试项需要登录态（登录后注入/越权矩阵/存储型/逻辑滥用/注册面评估） | session-state-chain | auth-bypass |
 | 前端 bundle/依赖/ source map | frontend-sca | — |
-| SPA 目标认证态判定（HTML 空壳/JS bundle/用户提供 Cookie 验证） | spa-auth-detection | session-management, spa-auth-detection |
+| SPA 目标认证态判定（HTML 空壳/JS bundle/用户提供 Cookie 验证） | spa-auth-detection | session-management |
 | 凭据提取（JS API Key/云元数据 SSRF 链/SQLi 凭据回登/CI 泄露/MITM） | credential-extraction | session-state-chain, identity-bootstrapping |
 | OAuth/SSO/SAML/OIDC 认证流测试（code 交换/redirect_uri/XSW/跨域传播） | oauth-sso-flow | auth-bypass, identity-flow-audit |
 | 带态测试中会话管理（活性检测/续期/多角色并行/降级检测） | session-management | session-state-chain, browser-auth |
-| 前端 bundle/依赖/ source map | frontend-sca | — |
 | 侦察/资产测绘/子域与端口方法论总纲（S2） | recon-playbook | intel-factory |
 | 常规 Web 面 OWASP Top10 逐项清单 | web-top10 | injection-points |
+| APP/小程序专项测试前置条件、设备/账号/样本与动态验证边界 | mobile-test-preconditions | app-static-audit / miniapp-audit |
 | APP 动态链实操（root/抓包/Frida/绕过） | app-dynamic-audit | app-static-audit |
 | 小程序解包与客户端审计实操 | miniapp-audit | miniapp-server |
 | PoC 脚本编写规范与模板 | poc-template | report-writing |

@@ -15,7 +15,7 @@ defineProps({ title: { type: String, default: '' }, icon: { type: [Object, Funct
 
 <style scoped>
 .app-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--r-md);padding:var(--sp-4);box-shadow:var(--shadow-sm);transition:border-color var(--tr),box-shadow var(--tr)}
-.app-card.hover:hover{border-color:#3a4250;box-shadow:var(--shadow-md)}
+.app-card.hover:hover{border-color:var(--border-strong);box-shadow:var(--shadow-md)}
 .app-card-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--sp-3)}
 .app-card-head h4{display:flex;align-items:center;gap:6px;font-size:var(--fs-md);font-weight:650}
 .ac-icon{color:var(--accent2)}

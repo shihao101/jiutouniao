@@ -14,6 +14,7 @@ import (
 
 	"jiutouniao/internal/config"
 	"jiutouniao/internal/events"
+	"jiutouniao/internal/store"
 )
 
 // v8.2.0 E2（三视角审计·工程 A4/D1）：WS 读泵与写超时——range ch 无退出通道使
@@ -27,7 +28,16 @@ func TestV820E2WSLifecycle(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.ApplyDefaultsForTest()
 	bus := events.NewBus()
-	s := &Server{cfg: cfg, bus: bus, sessions: newSessionStore(), captchas: newCaptchaStore()}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	// BUG-V101-010：WS 订阅前校验项目存在——本测试项目需真实注册。
+	if err := st.SaveProject(&store.Project{ID: "P-E2", Target: "https://t.example.com", Authorized: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{cfg: cfg, bus: bus, st: st, sessions: newSessionStore(), captchas: newCaptchaStore()}
 	srv := httptest.NewServer(http.HandlerFunc(s.handleWS))
 	defer srv.Close()
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws?project=P-E2"
@@ -81,5 +91,29 @@ func TestV820E2WSLifecycle(t *testing.T) {
 	after := goroutineCount()
 	if after > before {
 		t.Fatalf("WS 连接关闭后 goroutine 应退出：before=%d after=%d", before, after)
+	}
+}
+
+// TestV1010WSNonexistentProject404 BUG-V101-010 回归：不存在的 project 订阅请求
+// 在升级前 404（防非法 ID 探测/无效订阅泄漏 goroutine）。
+func TestV1010WSNonexistentProject404(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.ApplyDefaultsForTest()
+	bus := events.NewBus()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	s := &Server{cfg: cfg, bus: bus, st: st, sessions: newSessionStore(), captchas: newCaptchaStore()}
+	srv := httptest.NewServer(http.HandlerFunc(s.handleWS))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/ws?project=P-GHOST")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 404 {
+		t.Fatalf("不存在项目应 404，got %d", resp.StatusCode)
 	}
 }

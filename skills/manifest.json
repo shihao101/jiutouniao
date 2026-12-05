@@ -3,7 +3,7 @@
  "generated": "2026-11-14",
  "description": "机器可读技能清单（v5.3.2：gen_skill_manifest.py 单源生成——aliases/depends_on/handoff_to/stage_fit/lab_only 全量结构化，引擎 SkillRegistry 消费；重新生成请跑 scripts/gen_skill_manifest.py）",
  "route_file": "skills/00-router.md",
- "count": 153,
+ "count": 154,
  "skills": [
   {
    "id": "00-router",
@@ -33,7 +33,7 @@
     "s4",
     "s5"
    ],
-   "content_digest": "7b912c6c2357",
+   "content_digest": "ca288f794f4c",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -375,12 +375,13 @@
     "specB1"
    ],
    "depends_on": [
-    "app-static-audit"
+    "app-static-audit",
+    "mobile-test-preconditions"
    ],
    "stage_fit": [
     "specB1"
    ],
-   "content_digest": "4d979d8f6517",
+   "content_digest": "a9a0e7cb1329",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -429,13 +430,14 @@
     "b1"
    ],
    "depends_on": [
-    "app-static-audit"
+    "app-static-audit",
+    "mobile-test-preconditions"
    ],
    "stage_fit": [
     "s4",
     "specB1"
    ],
-   "content_digest": "122b1bf6c15e",
+   "content_digest": "ea2617456394",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -556,13 +558,14 @@
     "b1"
    ],
    "depends_on": [
-    "app-static-audit"
+    "app-static-audit",
+    "mobile-test-preconditions"
    ],
    "stage_fit": [
     "s4",
     "specB1"
    ],
-   "content_digest": "8bbed8717d9e",
+   "content_digest": "bcd91c410160",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -736,10 +739,13 @@
     "frida",
     "specB1"
    ],
+   "depends_on": [
+    "mobile-test-preconditions"
+   ],
    "stage_fit": [
     "specB1"
    ],
-   "content_digest": "cae6bc8eff80",
+   "content_digest": "05a3221debbc",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -962,7 +968,8 @@
    "depends_on": [
     "api-field-exposure",
     "api-idor",
-    "spa-auth-detection"
+    "spa-auth-detection",
+    "tool-channels"
    ],
    "handoff_to": [
     "evidence-standard"
@@ -970,7 +977,7 @@
    "stage_fit": [
     "s4"
    ],
-   "content_digest": "76dfcac001f6",
+   "content_digest": "52a0b1ff52e0",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -1239,10 +1246,13 @@
     "vary",
     "s4"
    ],
+   "depends_on": [
+    "tool-channels"
+   ],
    "stage_fit": [
     "s4"
    ],
-   "content_digest": "d352ad82a09b",
+   "content_digest": "b8bb51fdbeb3",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -1458,14 +1468,15 @@
     "s6"
    ],
    "depends_on": [
-    "browser-auth"
+    "browser-auth",
+    "tool-channels"
    ],
    "stage_fit": [
     "s2",
     "s5",
     "s6"
    ],
-   "content_digest": "909229a3d9bf",
+   "content_digest": "bfc8d6a106cc",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -1622,9 +1633,10 @@
     "behavior"
    ],
    "depends_on": [
-    "payload-mutation-algebra"
+    "payload-mutation-algebra",
+    "tool-channels"
    ],
-   "content_digest": "5df7953082c9",
+   "content_digest": "46110e01db7f",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -1837,10 +1849,13 @@
     "低垂果实",
     "s4"
    ],
+   "depends_on": [
+    "tool-channels"
+   ],
    "stage_fit": [
     "s4"
    ],
-   "content_digest": "d1b79a9f68e7",
+   "content_digest": "b0f78312b21b",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -2007,7 +2022,7 @@
     "s4",
     "s5"
    ],
-   "content_digest": "740145f9cd4b",
+   "content_digest": "189c6b8767bf",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -2122,7 +2137,7 @@
     "s4",
     "s5"
    ],
-   "content_digest": "d16ad6a974e9",
+   "content_digest": "f7293b66a9be",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -2178,7 +2193,7 @@
    "stage_fit": [
     "s6"
    ],
-   "content_digest": "d2f034719ece",
+   "content_digest": "9b800af3837a",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -2395,6 +2410,7 @@
    ],
    "depends_on": [
     "cve-weaponization",
+    "tool-channels",
     "weak-cred-bruteforce"
    ],
    "stage_fit": [
@@ -2402,7 +2418,7 @@
     "s4",
     "s5"
    ],
-   "content_digest": "33f459f9a60a",
+   "content_digest": "1373953e11d9",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -3089,12 +3105,13 @@
     "s4"
    ],
    "depends_on": [
-    "api-idor"
+    "api-idor",
+    "tool-channels"
    ],
    "stage_fit": [
     "s4"
    ],
-   "content_digest": "87a56f4b6f7b",
+   "content_digest": "c0d2535ba068",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -3319,7 +3336,7 @@
     "s4",
     "s5"
    ],
-   "content_digest": "e586b8c877b8",
+   "content_digest": "5667eb102db2",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -3738,10 +3755,13 @@
     "隐藏参数",
     "s4"
    ],
+   "depends_on": [
+    "tool-channels"
+   ],
    "stage_fit": [
     "s4"
    ],
-   "content_digest": "0b223d0214d9",
+   "content_digest": "d3d296d12131",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -3846,14 +3866,15 @@
     "s4"
    ],
    "depends_on": [
-    "frontend-sca"
+    "frontend-sca",
+    "tool-channels"
    ],
    "stage_fit": [
     "s2",
     "s3",
     "s4"
    ],
-   "content_digest": "e1f256f37836",
+   "content_digest": "be7ecf46ed54",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -4021,12 +4042,13 @@
     "s4"
    ],
    "depends_on": [
-    "cve-weaponization"
+    "cve-weaponization",
+    "tool-channels"
    ],
    "stage_fit": [
     "s4"
    ],
-   "content_digest": "6baa3b728131",
+   "content_digest": "282fa09ac5af",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -4751,7 +4773,7 @@
    "stage_fit": [
     "s4"
    ],
-   "content_digest": "4d4976b21253",
+   "content_digest": "f011e8e47492",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -5021,12 +5043,13 @@
     "specB2"
    ],
    "depends_on": [
-    "miniapp-server"
+    "miniapp-server",
+    "mobile-test-preconditions"
    ],
    "stage_fit": [
     "specB2"
    ],
-   "content_digest": "757728ff5e46",
+   "content_digest": "de8c116f4041",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -5362,13 +5385,71 @@
     "b2"
    ],
    "depends_on": [
-    "api-idor"
+    "api-idor",
+    "mobile-test-preconditions"
    ],
    "stage_fit": [
     "s4",
     "specB2"
    ],
-   "content_digest": "1e3fc133c098",
+   "content_digest": "39811112fc65",
+   "inputs_schema": {
+    "type": "object",
+    "properties": {
+     "target": {
+      "type": "string"
+     },
+     "identity": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "target"
+    ]
+   },
+   "outputs_schema": {
+    "type": "object",
+    "properties": {
+     "findings": {
+      "type": "array"
+     },
+     "coverage": {
+      "type": "array"
+     },
+     "evidence": {
+      "type": "array"
+     }
+    },
+    "required": []
+   },
+   "risk_profile": "production_safe",
+   "timeout_budget": 300,
+   "version": "1",
+   "execution_profile_default": "production_safe"
+  },
+  {
+   "id": "mobile-test-preconditions",
+   "file": "skills/mobile-test-preconditions.md",
+   "title": "APP 与小程序专项共同前置契约",
+   "tags": [
+    "app",
+    "android",
+    "ios",
+    "miniapp",
+    "测试前置",
+    "证据边界",
+    "specB1",
+    "specB2"
+   ],
+   "depends_on": [
+    "app-static-audit",
+    "miniapp-audit"
+   ],
+   "stage_fit": [
+    "specB1",
+    "specB2"
+   ],
+   "content_digest": "28ab775e6e98",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -5469,10 +5550,13 @@
     "模板",
     "s4"
    ],
+   "depends_on": [
+    "tool-channels"
+   ],
    "stage_fit": [
     "s4"
    ],
-   "content_digest": "9f5b9e3dee03",
+   "content_digest": "ee193685dd3d",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -5527,12 +5611,13 @@
     "办公系统"
    ],
    "depends_on": [
+    "tool-channels",
     "weak-cred-bruteforce"
    ],
    "stage_fit": [
     "s4"
    ],
-   "content_digest": "d17f1041ceaf",
+   "content_digest": "4c7ec4467153",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -5880,12 +5965,15 @@
     "s4",
     "s5"
    ],
+   "depends_on": [
+    "tool-channels"
+   ],
    "stage_fit": [
     "s2",
     "s4",
     "s5"
    ],
-   "content_digest": "b1abb0c11e35",
+   "content_digest": "eda4333ae8fa",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -6165,7 +6253,7 @@
     "s6",
     "s7"
    ],
-   "content_digest": "d633aeee9104",
+   "content_digest": "646ed7b5acc8",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -6427,13 +6515,14 @@
     "s2"
    ],
    "depends_on": [
-    "payload-mutation-algebra"
+    "payload-mutation-algebra",
+    "tool-channels"
    ],
    "stage_fit": [
     "s1",
     "s2"
    ],
-   "content_digest": "ecc262b842b0",
+   "content_digest": "95fce13de3ee",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -6807,12 +6896,13 @@
     "history-recon",
     "intel-factory",
     "osint-leak-intel",
-    "subdomain-takeover"
+    "subdomain-takeover",
+    "tool-channels"
    ],
    "stage_fit": [
     "s2"
    ],
-   "content_digest": "089b7c4babf9",
+   "content_digest": "13c7523a0d73",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -7021,11 +7111,14 @@
     "s2",
     "s4"
    ],
+   "depends_on": [
+    "tool-channels"
+   ],
    "stage_fit": [
     "s2",
     "s4"
    ],
-   "content_digest": "2c7c7a2d386b",
+   "content_digest": "80dff809e35d",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -7400,6 +7493,9 @@
     "s4",
     "s5"
    ],
+   "depends_on": [
+    "session-management"
+   ],
    "stage_fit": [
     "s4",
     "s5"
@@ -7510,7 +7606,8 @@
     "堆叠注入"
    ],
    "depends_on": [
-    "injection-points"
+    "injection-points",
+    "tool-channels"
    ],
    "handoff_to": [
     "evidence-standard"
@@ -7519,7 +7616,7 @@
     "s4",
     "s5"
    ],
-   "content_digest": "29a5362e1f7f",
+   "content_digest": "dfa64eeb12ba",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -7979,7 +8076,7 @@
    "stage_fit": [
     "s6"
    ],
-   "content_digest": "0509d3404a08",
+   "content_digest": "c8de4c827b57",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -8091,7 +8188,7 @@
     "s4",
     "s5"
    ],
-   "content_digest": "492599f1c662",
+   "content_digest": "1198dc9e0b52",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -8141,13 +8238,14 @@
     "s5"
    ],
    "depends_on": [
-    "payload-mutation-algebra"
+    "payload-mutation-algebra",
+    "tool-channels"
    ],
    "stage_fit": [
     "s4",
     "s5"
    ],
-   "content_digest": "477385458e44",
+   "content_digest": "4b29da7da2e0",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -8251,12 +8349,13 @@
     "s4"
    ],
    "depends_on": [
-    "injection-points"
+    "injection-points",
+    "tool-channels"
    ],
    "stage_fit": [
     "s4"
    ],
-   "content_digest": "7063eac6d164",
+   "content_digest": "8361a94a7daa",
    "inputs_schema": {
     "type": "object",
     "properties": {
@@ -8319,7 +8418,7 @@
     "s6",
     "s7"
    ],
-   "content_digest": "05cf3939e9e3",
+   "content_digest": "aa8462bc26d7",
    "inputs_schema": {
     "type": "object",
     "properties": {

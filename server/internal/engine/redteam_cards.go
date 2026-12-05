@@ -59,11 +59,16 @@ func parseImpactLevelFromText(text, category string) string {
 	return "exec"
 }
 
-// parseTimeWindow v9.7.0（§4.2 C-B）：time_window「HH:MM-HH:MM」→ 当日 NotBefore/ExpiresAt。
-func parseTimeWindow(w string) (*time.Time, *time.Time) {
-	parts := strings.SplitN(strings.TrimSpace(w), "-", 2)
+// parseTimeWindow v10.0.1（P1-02 严格化）：time_window「HH:MM-HH:MM」→ 当日
+// NotBefore/ExpiresAt；格式非法返回 error（原静默 nil 让非法卡"无时间限制"放行）。
+func parseTimeWindow(w string) (*time.Time, *time.Time, error) {
+	w = strings.TrimSpace(w)
+	if w == "" {
+		return nil, nil, nil // 未声明时间窗=合法（不限制）
+	}
+	parts := strings.SplitN(w, "-", 2)
 	if len(parts) != 2 {
-		return nil, nil
+		return nil, nil, fmt.Errorf("时间窗格式非法: %q（仅允许 HH:MM-HH:MM）", w)
 	}
 	layout := "15:04"
 	now := time.Now()
@@ -71,14 +76,14 @@ func parseTimeWindow(w string) (*time.Time, *time.Time) {
 	s, e1 := time.Parse(layout, strings.TrimSpace(parts[0]))
 	e, e2 := time.Parse(layout, strings.TrimSpace(parts[1]))
 	if e1 != nil || e2 != nil {
-		return nil, nil
+		return nil, nil, fmt.Errorf("时间窗格式非法: %q（%v%v）", w, e1, e2)
 	}
 	nb := day.Add(time.Duration(s.Hour())*time.Hour + time.Duration(s.Minute())*time.Minute)
 	ex := day.Add(time.Duration(e.Hour())*time.Hour + time.Duration(e.Minute())*time.Minute)
 	if ex.Before(nb) { // 跨午夜窗口
 		ex = ex.Add(24 * time.Hour)
 	}
-	return &nb, &ex
+	return &nb, &ex, nil
 }
 
 // rtActionCategory 动作文本 → 高影响类别（未命中返回空）。
@@ -107,11 +112,21 @@ func RedTeamTaskExpired(t *store.RedTeamTask) bool {
 // RTActionRequest 规范化红队动作请求：目标/摘要/影响级别由动作文本确定性提取，
 // 不接受模型自由文本作为授权凭据。
 type RTActionRequest struct {
-	Category    string
-	Targets     []string // 从动作文本提取的 IP/域名目标集合
-	ActionDigest string  // 从动作文本提取的动作摘要（卡绑定 digest 时必配）
-	ImpactLevel string  // readonly/probe/write/exec（未知 fail-closed 为 exec）
-	ActionText  string  // v9.7.5：原始动作文本（AllowedActions 白名单校验用）
+	Category     string
+	Targets      []string // 从动作文本提取的 IP/域名目标集合
+	ActionDigest string   // 从动作文本提取的动作摘要（卡绑定 digest 时必配）
+	ImpactLevel  string   // readonly/probe/write/exec（未知 fail-closed 为 exec）
+	ActionText   string   // v9.7.5：原始动作文本（AllowedActions 白名单校验用）
+	ToolName     string   // v10.0.1（P1-02）：执行通道 ActionType（枚举精确匹配，非子串）
+}
+
+// rtActionTypeEnum v10.0.1（P1-02）：AllowedActions 白名单合法 ActionType 枚举——
+// 建卡只接受枚举值，匹配按通道名精确相等（原 strings.Contains 子串匹配可被动作
+// 文本偶然包含白名单词误放行）。
+var rtActionTypeEnum = map[string]bool{
+	"run_command": true, "run_async": true, "run_batch": true,
+	"install_tool": true, "http_request": true, "hexstrike_command": true,
+	"shell_open": true, "shell_write": true, "cred_command": true,
 }
 
 // actionTargetRe 目标提取：IPv4 与域名（范围门已有全量目标归一，此处为卡匹配口径）。
@@ -200,7 +215,6 @@ func matchTarget(cardTarget string, targets []string) bool {
 // 时间窗/最大影响/剩余配额逐项校验；返回有效卡或带 RT_* 原因码的拒绝文本。
 // store 直查纯函数——Approver 与 orchestrator 双侧共用（口径单一事实源）。
 func matchRedTeamAuth(st *store.Store, projectID string, req RTActionRequest) (*store.RedTeamTask, string) {
-	actionText := req.ActionText
 	tasks, err := st.ListRedTeamTasks(projectID)
 	if err != nil {
 		return nil, "RT_CARD_REQUIRED(任务卡读取失败，fail-closed)"
@@ -255,19 +269,20 @@ func matchRedTeamAuth(st *store.Store, projectID string, req RTActionRequest) (*
 			lastFail = "RT_OUTSIDE_WINDOW(卡 " + t.ID + " 已过有效期)"
 			continue
 		}
-		// v9.7.5（方案 V1.1 §4.2）：AllowedActions 白名单校验——卡绑定允许动作集时，
-		// 动作文本须命中至少一个白名单条目；空白名单不限制（向后兼容）。
+		// v10.0.1（P1-02）：AllowedActions 白名单按 ActionType 枚举精确匹配执行通道——
+		// 原动作文本子串匹配可被偶然包含白名单词的无关命令误放行；ToolName 未知时
+		// fail-closed 拒绝（通道名是治理链已知事实，不存在"无法判定"）。
 		if len(t.AllowedActions) > 0 {
+			tool := strings.ToLower(strings.TrimSpace(req.ToolName))
 			aaMatch := false
 			for _, aa := range t.AllowedActions {
-				aaLower := strings.ToLower(strings.TrimSpace(aa))
-				if aaLower != "" && strings.Contains(strings.ToLower(actionText), aaLower) {
+				if aaLower := strings.ToLower(strings.TrimSpace(aa)); aaLower != "" && aaLower == tool {
 					aaMatch = true
 					break
 				}
 			}
 			if !aaMatch {
-				lastFail = "RT_ACTION_MISMATCH(卡 " + t.ID + " AllowedActions 白名单未命中动作文本)"
+				lastFail = "RT_ACTION_MISMATCH(卡 " + t.ID + " 白名单 [" + strings.Join(t.AllowedActions, ",") + "] 不含执行通道 " + orDash(tool) + "——枚举精确匹配)"
 				continue
 			}
 		}
@@ -358,39 +373,62 @@ func ConsumeRedTeamCard(st *store.Store, projectID, cardID string) string {
 	return errMsg
 }
 
+// rtCardBuild v10.0.1（P1-05）：红队卡字段构造（严格校验：枚举/时间窗/目标）——
+// record_rt_card 工具与 Web CRUD 共用同一构造与校验口径（单一事实源）。
+func rtCardBuildStage(stageID, category, target, reason, maxImpact, timeWindow string, allowedActions []string, evidenceReq, stopCondition string) (*store.RedTeamTask, string) {
+	category = strings.ToLower(strings.TrimSpace(category))
+	if !rtCategories[category] {
+		return nil, "错误: category 仅允许 persistence/lateral/privesc/impact（§6.3 四类高影响动作）"
+	}
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return nil, "错误: target 必填（目标级授权：网段/主机/应用——红队授权不设全项目通配）"
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return nil, "错误: reason 必填（授权任务说明：评估目的与范围依据）"
+	}
+	card := &store.RedTeamTask{Stage: stageID, Category: category,
+		Target: target, ActionDigest: "", TimeWindow: timeWindow,
+		MaxImpact: maxImpact, EvidenceReq: evidenceReq,
+		StopCondition: stopCondition, Reason: truncateText(reason, 300),
+		Status: "pending_approval"}
+	card.MaxImpactLevel = parseImpactLevelFromText(maxImpact, category)
+	nb, ex, terr := parseTimeWindow(timeWindow)
+	if terr != nil {
+		return nil, "错误: " + terr.Error()
+	}
+	card.NotBefore, card.ExpiresAt = nb, ex
+	for _, as := range allowedActions {
+		as = strings.ToLower(strings.TrimSpace(as))
+		if as == "" {
+			continue
+		}
+		if !rtActionTypeEnum[as] {
+			return nil, "错误: allowed_actions 仅允许 ActionType 枚举（run_command/run_async/run_batch/install_tool/http_request/hexstrike_command/shell_open/shell_write/cred_command），实得 " + as
+		}
+		card.AllowedActions = append(card.AllowedActions, as)
+	}
+	return card, ""
+}
+
 // toolRecordRTCard record_rt_card：建卡（审批联动——建卡即提 L2 工单，批准→active）。
 func (o *Orchestrator) toolRecordRTCard(p *store.Project, stageID string, args map[string]any) string {
 	get := func(k string) string { v, _ := args[k].(string); return strings.TrimSpace(v) }
-	category := strings.ToLower(get("category"))
-	if !rtCategories[category] {
-		return "错误: category 仅允许 persistence/lateral/privesc/impact（§6.3 四类高影响动作）"
-	}
-	target := get("target")
-	if target == "" {
-		return "错误: target 必填（目标级授权：网段/主机/应用——红队授权不设全项目通配）"
-	}
-	reason := get("reason")
-	if reason == "" {
-		return "错误: reason 必填（授权任务说明：评估目的与范围依据）"
-	}
-	card := &store.RedTeamTask{ProjectID: p.ID, Stage: stageID, Category: category,
-		Target: target, ActionDigest: get("action_digest"), TimeWindow: get("time_window"),
-		MaxImpact: get("max_impact"), EvidenceReq: get("evidence_req"),
-		StopCondition: get("stop_condition"), Reason: truncateText(reason, 300),
-		Status: "pending_approval"}
-	// v9.7.0（方案 V1.1 §4.2 D3）：结构化字段解析——max_impact→MaxImpactLevel、
-	// time_window→NotBefore/ExpiresAt、allowed_actions→白名单（校验读取同源）。
-	card.MaxImpactLevel = parseImpactLevelFromText(get("max_impact"), category)
-	if nb, ex := parseTimeWindow(get("time_window")); nb != nil {
-		card.NotBefore, card.ExpiresAt = nb, ex
-	}
+	var allowedActions []string
 	if rawAA, ok := args["allowed_actions"].([]any); ok {
 		for _, aa := range rawAA {
 			if as, ok2 := aa.(string); ok2 && strings.TrimSpace(as) != "" {
-				card.AllowedActions = append(card.AllowedActions, strings.TrimSpace(as))
+				allowedActions = append(allowedActions, strings.TrimSpace(as))
 			}
 		}
 	}
+	card, errTxt := rtCardBuildStage(stageID, get("category"), get("target"), get("reason"),
+		get("max_impact"), get("time_window"), allowedActions, get("evidence_req"), get("stop_condition"))
+	if errTxt != "" {
+		return errTxt
+	}
+	card.ProjectID = p.ID
 	id, err := o.store.AddRedTeamTask(card)
 	if err != nil {
 		return "错误: " + err.Error()
@@ -398,7 +436,7 @@ func (o *Orchestrator) toolRecordRTCard(p *store.Project, stageID string, args m
 	// 审批联动（非阻塞建卡待批语义）：卡=显式独立授权任务，工单 kind=rt_card 绑定卡 ID——
 	// 人工在 Web 批准后 Decide 联动置 active（§6.3：授权任务须人工核签，非自动放行）。
 	apID, aerr := o.store.AddApproval(&store.Approval{ProjectID: p.ID, Stage: stageID,
-		Action:  fmt.Sprintf("红队授权任务卡 %s：%s 类动作 @ %s（最大影响: %s；时间窗: %s）——批准即激活该卡，对应类 L2 动作放行", id, category, target, orDash(card.MaxImpact), orDash(card.TimeWindow)),
+		Action:  fmt.Sprintf("红队授权任务卡 %s：%s 类动作 @ %s（最大影响: %s；时间窗: %s）——批准即激活该卡，对应类 L2 动作放行", id, card.Category, card.Target, orDash(card.MaxImpact), orDash(card.TimeWindow)),
 		Risk:    tools.L2High, Status: "pending", Mode: "manual", Kind: "rt_card", Target: id,
 		ExpiresAt: expIn(30 * time.Minute)})
 	if aerr != nil {
@@ -408,9 +446,9 @@ func (o *Orchestrator) toolRecordRTCard(p *store.Project, stageID string, args m
 	}
 	card.ApprovalID = apID
 	_ = o.store.UpsertRedTeamTask(card)
-	o.log(p, stageID, fmt.Sprintf("🟥 红队任务卡 %s 待批（%s 类 @ %s，工单 %s）——批准后对应类 L2 动作放行", id, category, target, apID))
+	o.log(p, stageID, fmt.Sprintf("🟥 红队任务卡 %s 待批（%s 类 @ %s，工单 %s）——批准后对应类 L2 动作放行", id, card.Category, card.Target, apID))
 	return fmt.Sprintf("已建红队授权任务卡 %s（pending_approval：%s 类 @ %s；工单 %s 待人工批准——批准即激活；最大影响=%s 时间窗=%s 证据要求=%s 停止条件=%s）。激活前对应类 L2 动作被 RT_CARD_REQUIRED 拦截；到期自动失效。",
-		id, category, target, apID, orDash(card.MaxImpact), orDash(card.TimeWindow), orDash(card.EvidenceReq), orDash(card.StopCondition))
+		id, card.Category, card.Target, apID, orDash(card.MaxImpact), orDash(card.TimeWindow), orDash(card.EvidenceReq), orDash(card.StopCondition))
 }
 
 // expIn v9.2.0：N 时长后的过期时间指针（工单有效期，P0-03 同款口径）。

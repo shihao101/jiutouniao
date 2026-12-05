@@ -28,7 +28,8 @@
                   <router-link to="/evidence" class="lnk">证据 {{ detail.evidence?.length || 0 }} 条</router-link>
                 </template>
                 <template v-else-if="e.id === 'attackpath'">
-                  <span style="color:var(--gold)">攻击图 · 待接入</span>
+                  <!-- v10.1：攻击路径图已由 E4 缝合产出，报告页承载视图 -->
+                  <router-link to="/report" class="lnk">攻击路径图（报告页查看）</router-link>
                 </template>
                 <template v-else>
                   <router-link to="/report" class="lnk">S8 报告</router-link>
@@ -47,6 +48,11 @@
           本区块标记为待接入（方案 §53：不得伪造业务完成状态）。当前执行状态列由子任务真实状态推导。
         </p>
       </div>
+      <!-- v10.1：E4 攻击路径图（黑板事实缝合产出，report.md 同源数据；无图时如实不渲染） -->
+      <div class="card" v-if="graphSvg">
+        <div class="sec-title">攻击路径图（E4 攻击路径引擎产出）</div>
+        <AppGraph :svg="graphSvg" />
+      </div>
     </template>
   </div>
 </template>
@@ -54,8 +60,25 @@
 // v10.0.0（方案 01-WEB-UI-V1.0 UI-04）：引擎中心——契约展示（与 stageEngineOwner 归并表一致）
 // + 真实业务数据入口（资产/覆盖/发现/证据计数与跳转，来自 detail/coverage 真实接口）；
 // 引擎指标接口开放后替换待接入块。
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { projects } from '../stores/projects.js'
+import { reportAPI } from '../api/client.js'
+import { sanitizeSvg } from '../utils/sanitizeSvg.js'
+import AppGraph from '../components/ui/AppGraph.vue'
+
+// v10.1：E4 攻击路径图加载（与报告页同一数据源 deliverables/attack-graph.svg；先查清单再取内容防 404 噪声）
+const graphSvg = ref('')
+async function loadGraph() {
+  graphSvg.value = ''
+  if (!projects.currentId) return
+  try {
+    const files = await reportAPI.files(projects.currentId, 'deliverables').catch(() => [])
+    if (!(files || []).some(f => f.path === 'deliverables/attack-graph.svg')) return
+    const j = await reportAPI.file(projects.currentId, 'deliverables/attack-graph.svg').catch(() => ({}))
+    graphSvg.value = sanitizeSvg(j.content || '')
+  } catch (e) {}
+}
+watch(() => projects.currentId, loadGraph)
 
 const loading = ref(false)
 const subtasks = computed(() => projects.detail?.subtasks || [])
@@ -67,7 +90,7 @@ const engines = [
   { id: 'strategy', name: 'E2 策略引擎', duty: '攻击面决策/覆盖度下发（下游任务生成）', stages: ['s3'] },
   { id: 'verification', name: 'E3 验证引擎', duty: '漏洞验证/动作执行（PEP+Permit 消费）', stages: ['s4', 's5'] },
   { id: 'attackpath', name: 'E4 攻击路径引擎', duty: '攻击图构建/横向路径推理', stages: ['s6', 's7'] },
-  { id: 'reporting', name: 'E5 报告引擎', duty: '报告统计/交付物汇总', stages: ['s8', 's9'] },
+  { id: 'reporting', name: 'E5 报告引擎', duty: '报告统计/交付物汇总', stages: ['s8'] },
 ]
 
 function subtaskCount(id) {
@@ -94,7 +117,7 @@ async function refresh() {
     await projects.loadCoverage()
   } finally { loading.value = false }
 }
-onMounted(refresh)
+onMounted(() => { refresh(); loadGraph() })
 </script>
 
 <style scoped>

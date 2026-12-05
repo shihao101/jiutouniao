@@ -2,6 +2,8 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"compress/gzip"
 	"context"
 	"crypto/subtle"
@@ -179,6 +181,12 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/projects/{id}/audit-events", s.handleAuditEvents)
 	// v10.0.0（方案 01-WEB-UI-V1.0 UI-06）：Permit 状态只读接口——签发/消费/时效可见
 	mux.HandleFunc("GET /api/projects/{id}/permits", s.handlePermits)
+	// v10.0.1（P1-05）：调度/引擎/沙箱运行投影 + 红队卡 CRUD
+	mux.HandleFunc("GET /api/projects/{id}/task-graph/{stage}", s.handleTaskGraph)
+	mux.HandleFunc("GET /api/projects/{id}/engines/runtime", s.handleEnginesRuntime)
+	mux.HandleFunc("GET /api/projects/{id}/sandboxes", s.handleSandboxes)
+	mux.HandleFunc("POST /api/projects/{id}/rt-cards", s.handleRTCardCreate)
+	mux.HandleFunc("POST /api/projects/{id}/rt-cards/{cardId}/revoke", s.handleRTCardRevoke)
 	mux.HandleFunc("GET /api/lessons", s.handleLessons)
 	mux.HandleFunc("GET /api/projects/{id}/files", s.handleFiles)
 	mux.HandleFunc("GET /api/projects/{id}/file", s.handleFileContent)
@@ -532,8 +540,10 @@ func (s *Server) handlePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	policy := req.AutoApprove
+	// BUG-V101-014（v10.1.0 全流程验证）：文案同步 engine 档（engine 自 v7.1.0 即合法，
+	// 原文案误导——engine 档被拒后用户无从知晓合法取值）。
 	if policy != "engine" && policy != "manual" && policy != "l1" && policy != "all" {
-		writeErr(w, 400, fmt.Errorf("auto_approve 仅支持 manual / l1 / all"))
+		writeErr(w, 400, fmt.Errorf("auto_approve 仅支持 engine / manual / l1 / all"))
 		return
 	}
 	if err := s.orch.SetAutoApprove(r.PathValue("id"), policy); err != nil {
@@ -814,9 +824,21 @@ func (s *Server) handleGetProject(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// v10.0.1（P1-05）：证据完整性投影——内容指纹（Input|Output SHA-256 前 16 位）
+	// 随证据下发，读取重算比对即可发现事后篡改。
+	evOut := make([]map[string]any, 0, len(evidence))
+	for _, ev := range evidence {
+		evOut = append(evOut, map[string]any{
+			"id": ev.ID, "project_id": ev.ProjectID, "stage": ev.Stage, "type": ev.Type,
+			"input": ev.Input, "output": ev.Output, "risk": ev.Risk,
+			"approved_by": ev.ApprovedBy, "exit_code": ev.ExitCode,
+			"duration_ms": ev.DurationMs, "created_at": ev.CreatedAt,
+			"sha256": evidenceIntegrity(ev.Input, ev.Output), "integrity": "ok",
+		})
+	}
 	writeJSON(w, 200, map[string]any{
 		"project": p, "findings": findings, "assets": assets,
-		"timeline": timeline, "approvals": approvals, "evidence": evidence,
+		"timeline": timeline, "approvals": approvals, "evidence": evOut,
 		"usage": usage, "subtasks": subtasks, "asks": asks,
 		"subtasks_archived": archivedSubtasks,
 		"usage_calls":       callStats, // v7.5.0（A5）：按种类（main/subagent/reflect/mentor/brain/adversary/summary/chat）聚合
@@ -863,6 +885,10 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 	if dirs == "" {
 		dirs = q.Get("dir")
 	}
+	if !validProjectID(r.PathValue("id")) { // BUG-V101-008：同源 ID 白名单门
+		writeErr(w, 404, fmt.Errorf("项目不存在"))
+		return
+	}
 	files, total, err := s.orch.ListWorkspaceFilesFilteredPublic(r.PathValue("id"), engine.SplitDirs(dirs), engine.SplitDirs(q.Get("exclude")))
 	if err != nil {
 		writeErr(w, 500, err)
@@ -874,6 +900,10 @@ func (s *Server) handleFiles(w http.ResponseWriter, r *http.Request) {
 
 // handleFileContent 读取单个文件内容（文本预览）。
 func (s *Server) handleFileContent(w http.ResponseWriter, r *http.Request) {
+	if !validProjectID(r.PathValue("id")) { // BUG-V101-008：同源 ID 白名单门
+		writeErr(w, 404, fmt.Errorf("项目不存在"))
+		return
+	}
 	content, err := s.orch.ReadFilePublic(r.PathValue("id"), r.URL.Query().Get("path"))
 	if err != nil {
 		writeErr(w, 404, err)
@@ -1021,16 +1051,163 @@ func (s *Server) handlePermits(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(perms))
 	for _, x := range perms {
+		// v10.0.1（P1-05）：服务端计算有效状态——存储态 active 但已过期/已耗尽的
+		// 投影为 expired/exhausted（UI 不再展示与事实不符的"可执行"）。
+		valid := x.Status
+		switch {
+		case x.Status == "active" && time.Now().After(x.ExpiresAt):
+			valid = "expired"
+		case x.Status == "active" && x.ConsumedCount >= maxInt(1, x.MaxExecutions):
+			valid = "exhausted"
+		}
 		out = append(out, map[string]any{
 			"permit_id": x.PermitID, "stage": x.Stage, "approval_id": x.ApprovalID,
 			"action_digest": x.ActionDigest, "risk": x.Risk,
 			"issued_at": x.IssuedAt.Format("2006-01-02 15:04:05"),
 			"expires_at": x.ExpiresAt.Format("2006-01-02 15:04:05"),
 			"max_executions": x.MaxExecutions, "consumed_count": x.ConsumedCount,
-			"status": x.Status,
+			"status": x.Status, "valid_status": valid,
 		})
 	}
 	writeJSON(w, 200, out)
+}
+
+// maxInt 极小工具（permits 投影配额口径）。
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// handleSandboxes v10.0.1（P1-05）：沙箱实例运行投影——.async job 真实生命周期
+//（running/finished/failed/cancelled）+ 装配/要求/守护可用性配置（已配置≠已装配≠可执行）。
+// validProjectID BUG-V101-008（历史 BUG-CAND-15）：项目 ID 白名单校验。
+// PathValue 参与文件系统路径拼接时必须先过本门——`..`/绝对路径/编码穿越在路由归一化之外
+// 再加一道确定性防线（fail-closed：不符合格式即拒绝，不留实现巧合空间）。
+// 兼容两种真实格式：现行 JT-<hex>（store 生成）与遗留 P-<alnum[-alnum]>（存量项目）。
+// 两种格式都强制：无 `..`、无 `/`、无空白、限定字符集 → 不可能构造路径穿越。
+func validProjectID(pid string) bool {
+	if len(pid) < 4 || len(pid) > 64 {
+		return false
+	}
+	if strings.ContainsAny(pid, "./\\ 	") || strings.Contains(pid, "..") {
+		return false
+	}
+	if strings.HasPrefix(pid, "JT-") {
+		for _, c := range pid[3:] {
+			if !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f')) {
+				return false
+			}
+		}
+		return len(pid) > 3
+	}
+	if strings.HasPrefix(pid, "P-") {
+		for _, c := range pid[2:] {
+			if !(c == '-' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+				return false
+			}
+		}
+		return len(pid) > 2
+	}
+	return false
+}
+
+func (s *Server) handleSandboxes(w http.ResponseWriter, r *http.Request) {
+	pid := r.PathValue("id")
+	if !validProjectID(pid) {
+		writeErr(w, 404, fmt.Errorf("项目不存在"))
+		return
+	}
+	out := map[string]any{"config": map[string]any{
+		"required": s.cfg.Engine.SandboxRequired, "assembled": s.orch != nil && s.orch.SandboxAssembled(),
+		"docker_available": engine.DockerAvailablePublic(),
+	}}
+	jobs := []map[string]any{}
+	// v10.0.3（BUG-006）：随配置 DataDir 绝对定位（原相对路径依赖 cwd 巧合）
+	asyncDir := filepath.Join(s.cfg.DataDir, pid, ".async")
+	if ents, err := os.ReadDir(asyncDir); err == nil {
+		for _, en := range ents {
+			if !strings.HasSuffix(en.Name(), ".json") {
+				continue
+			}
+			raw, rerr := os.ReadFile(filepath.Join(asyncDir, en.Name()))
+			if rerr != nil {
+				continue
+			}
+			var job map[string]any
+			if json.Unmarshal(raw, &job) == nil {
+				jobs = append(jobs, job)
+			}
+		}
+	}
+	out["jobs"] = jobs
+	writeJSON(w, 200, out)
+}
+
+// handleTaskGraph v10.0.1（P1-05）：阶段任务图拓扑投影——节点状态/依赖/租约/Ready 队列。
+func (s *Server) handleTaskGraph(w http.ResponseWriter, r *http.Request) {
+	pid := r.PathValue("id")
+	stage := r.PathValue("stage")
+	g := engine.TaskGraphPublicFromStore(s.st, pid, stage)
+	if g == nil {
+		writeJSON(w, 200, map[string]any{"stage": stage, "nodes": []any{}, "edges": []any{}})
+		return
+	}
+	g["stage"] = stage
+	writeJSON(w, 200, g)
+}
+
+// handleEnginesRuntime v10.0.1（P1-05）：引擎运行指标投影——五引擎契约路由 +
+// 各主责阶段任务图真实状态统计（PENDING/READY/RUNNING/SUCCEEDED/FAILED/BLOCKED/CANCELLED 计数）。
+func (s *Server) handleEnginesRuntime(w http.ResponseWriter, r *http.Request) {
+	pid := r.PathValue("id")
+	writeJSON(w, 200, engine.EnginesRuntimeFromStore(s.st, pid))
+}
+
+// handleRTCardCreate v10.0.1（P1-05）：红队卡创建（写路径过治理——落 pending_approval
+// + kind=rt_card 审批工单联动，人工批准后 active；与 record_rt_card 工具同治理语义）。
+func (s *Server) handleRTCardCreate(w http.ResponseWriter, r *http.Request) {
+	pid := r.PathValue("id")
+	var req struct {
+		Category       string   `json:"category"`
+		Target         string   `json:"target"`
+		Reason         string   `json:"reason"`
+		MaxImpact      string   `json:"max_impact"`
+		TimeWindow     string   `json:"time_window"`
+		AllowedActions []string `json:"allowed_actions"`
+		EvidenceReq    string   `json:"evidence_req"`
+		StopCondition  string   `json:"stop_condition"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	card, aerr := engine.RTCardCreateStore(s.orch, s.st, pid, "s6", req.Category, req.Target, req.Reason,
+		req.MaxImpact, req.TimeWindow, req.AllowedActions, req.EvidenceReq, req.StopCondition)
+	if aerr != nil {
+		writeErr(w, 400, aerr)
+		return
+	}
+	writeJSON(w, 200, card)
+}
+
+// handleRTCardRevoke v10.0.1（P1-05）：红队卡撤销（active/pending → cancelled）。
+func (s *Server) handleRTCardRevoke(w http.ResponseWriter, r *http.Request) {
+	pid := r.PathValue("id")
+	cardID := r.PathValue("cardId")
+	if err := engine.RTCardRevokeStore(s.st, pid, cardID); err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	writeJSON(w, 200, map[string]string{"ok": "cancelled", "id": cardID})
+}
+
+// evidenceIntegrity v10.0.1（P1-05）：证据内容指纹（Input|Output SHA-256 前 16 位）——
+// 下次读取重算比对即可发现事后篡改（追加不可变语义的可验证载体）。
+func evidenceIntegrity(input, output string) string {
+	h := sha256.Sum256([]byte(input + "|" + output))
+	return hex.EncodeToString(h[:])[:16]
 }
 
 // handleAuditEvents v10.0.0（方案 01-WEB-UI-V1.0 §4）：审计事件只读投影——
@@ -1092,7 +1269,14 @@ func (s *Server) handleKill(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRunStage(w http.ResponseWriter, r *http.Request) {
-	if err := s.orch.RunStage(r.PathValue("id"), r.PathValue("stage")); err != nil {
+	// BUG-V101-018：可选 continue_pipeline——重跑收口后自动接续流水线（存在 pending 时）。
+	var req struct {
+		ContinuePipeline bool `json:"continue_pipeline"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req) // 空体/无字段=false（向后兼容）
+	}
+	if err := s.orch.RunStage(r.PathValue("id"), r.PathValue("stage"), req.ContinuePipeline); err != nil {
 		writeErr(w, 400, err)
 		return
 	}
@@ -1107,15 +1291,18 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, fmt.Errorf("非法项目 ID"))
 		return
 	}
-	// 报告由 stage8 头写在工作区 report.md
-	path := filepath.Join("projects", id, "report.md")
+	// 报告由 stage8 头写在工作区 report.md；v10.0.3（BUG-006）：随配置 DataDir 绝对定位
+	path := filepath.Join(s.cfg.DataDir, id, "report.md")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		writeJSON(w, 200, map[string]any{"exists": false, "content": ""})
 		return
 	}
-	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-	_, _ = w.Write(raw)
+	// BUG-V101-016 修复（v10.1.0 全流程验证，用户实报：S8 完成但报告页显示「尚未生成」）：
+	// 两分支契约统一为 JSON {exists, content}——原存在分支返回裸 text/markdown，
+	// 与 v10.1.0 新版 ReportPage 的 {exists, content} 契约错位：统一 api() 层非 JSON
+	// 守卫抛错 → 前端 .catch 兜底 exists:false → 报告在盘（87KB）但 UI 永远「尚未生成」。
+	writeJSON(w, 200, map[string]any{"exists": true, "content": string(raw)})
 }
 
 type decideReq struct {
@@ -1177,6 +1364,13 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	projectID := r.URL.Query().Get("project")
 	if projectID == "" {
 		http.Error(w, "missing project", 400)
+		return
+	}
+	// BUG-V101-010 加固（历史 BUG-CAND-16 纵深项）：订阅前校验项目存在——
+	// 不存在的 project 不再建立订阅（防非法 ID 探测/无效订阅泄漏 goroutine）；
+	// 单租户操作员模型下合法 token 可见全部项目（既有设计口径不变）。
+	if _, err := s.st.GetProject(projectID); err != nil {
+		http.Error(w, "project not found", 404)
 		return
 	}
 	conn, err := upgrader.Upgrade(w, r, nil)

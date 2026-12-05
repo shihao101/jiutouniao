@@ -17,20 +17,23 @@ jobs:
   engine:
     name: Go 引擎（build + vet + test）
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: server
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: server/go.mod
+      # SBX 容器级验收前置：轻量测试镜像（debian-slim，~120MB）——
+      # 不构建它时 8 个 SBX 测试只能 Skip；构建后经 JT_SBX_TEST_IMAGE 真实运行。
+      - name: 构建沙箱测试镜像
+        run: docker build -f Dockerfile.sandbox-test -t jt-sbx-test:latest .
       - name: Build
-        run: go build ./...
+        run: cd server && go build ./...
       - name: Vet
-        run: go vet ./...
+        run: cd server && go vet ./...
       - name: Test
-        run: go test ./...
+        env:
+          JT_SBX_TEST_IMAGE: jt-sbx-test:latest
+        run: cd server && go test ./... -timeout 900s
 
   frontend:
     name: Web 控制台（vite build）

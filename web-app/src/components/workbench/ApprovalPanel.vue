@@ -1,5 +1,23 @@
 <template>
   <div>
+    <!-- v10.1：Permit 状态并入审批面板（原授权审批中心页投影，只读） -->
+    <details class="permit-fold">
+      <summary>Permit 状态（{{ permits.length }}）<span class="hint">批准即签发 pm- 凭据 · 5 分钟短时效 · 单次消费</span></summary>
+      <table v-if="permits.length" class="permit-grid">
+        <thead><tr><th>PermitID</th><th>状态</th><th>风险</th><th>阶段</th><th class="num">消费</th></tr></thead>
+        <tbody>
+          <tr v-for="p in permits" :key="p.permit_id">
+            <td class="mono">{{ p.permit_id }}</td>
+            <td><span class="badge" :style="{ color: permitColor(p), borderColor: permitColor(p) }">{{ permitCN(p) }}</span></td>
+            <td>{{ p.risk || '—' }}</td>
+            <td>{{ p.stage }}</td>
+            <td class="num">{{ p.consumed_count }}/{{ Math.max(p.max_executions || 0, 1) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-else class="hint">暂无 Permit——批准工单后由服务端签发；Permit 不等于动作已执行。</div>
+    </details>
+
     <!-- 待答提问 -->
     <template v-if="asks.length">
       <div class="sec-title" style="color:var(--gold)">待你回答（{{ asks.length }}）</div>
@@ -53,11 +71,28 @@
 </template>
 
 <script setup>
-import { reactive, ref, computed } from 'vue'
+import { reactive, ref, computed, onMounted, watch } from 'vue'
 import { projects } from '../../stores/projects.js'
 import { session } from '../../stores/session.js'
 import { api } from '../../api.js'
+import { permitAPI } from '../../api/client.js'
 import { APPROVAL_CN, fmtDateTime } from '../../labels.js'
+
+// v10.1：Permit 只读投影（随项目切换刷新；直接消费 api/client.js 的 permitAPI）
+const permits = ref([])
+async function loadPermits() {
+  if (!projects.currentId) return
+  try { permits.value = (await permitAPI.list(projects.currentId)) || [] }
+  catch { permits.value = [] }
+}
+onMounted(loadPermits)
+watch(() => projects.currentId, loadPermits)
+function permitColor(p) {
+  return { active: 'var(--green)', consumed: 'var(--accent2)', expired: 'var(--gold)', revoked: 'var(--red)' }[p.status] || 'var(--text2)'
+}
+function permitCN(p) {
+  return { active: '可执行', consumed: '已消费', expired: '已过期', revoked: '已撤销' }[p.status] || p.status
+}
 
 const answers = reactive({})
 const aps = computed(() => projects.pendingApprovals)
@@ -125,4 +160,10 @@ async function answer(id) {
 .ap-act{font-size:12px;white-space:pre-wrap;word-break:break-all}
 .flt{display:inline-block;margin-left:6px;padding:1px 7px;border:1px solid var(--border);border-radius:9px;font-size:10px;color:var(--text2);cursor:pointer;user-select:none}
 .flt.on{color:var(--accent2);border-color:var(--accent2);font-weight:600}
+.permit-fold{margin-bottom:10px}
+.permit-fold summary{cursor:pointer;color:var(--accent2);font-size:12px;font-weight:600}
+.permit-grid{width:100%;font-size:11.5px;border-collapse:collapse;margin-top:6px}
+.permit-grid th{text-align:left;color:var(--muted);font-weight:500;padding:4px 6px;border-bottom:1px solid var(--border)}
+.permit-grid td{padding:4px 6px;border-bottom:1px dashed var(--border);vertical-align:top}
+.permit-grid th.num,.permit-grid td.num{text-align:right}
 </style>

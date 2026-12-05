@@ -39,7 +39,7 @@ RUN chmod -R u+x node_modules/.bin node_modules/*/bin node_modules/@*/*/bin 2>/d
     elif [ -d node_modules ] && [ -x node_modules/.bin/vite ]; then \
       npm run build; \
     else \
-      ok=0; for i in 1 2 3; do npm install --no-audit --no-fund && ok=1 && break || sleep 8; done; [ $ok -eq 1 ] && npm run build; \
+      ok=0; for i in 1 2 3; do npm ci --registry=https://registry.npmmirror.com --no-audit --no-fund && ok=1 && break || sleep 8; done; [ $ok -eq 1 ] && npm run build; \
     fi
 
 # ---------- 引擎构建阶段 ----------
@@ -91,7 +91,7 @@ RUN rm -f /etc/apt/sources.list.d/docker.list && \
       done; [ $ok -eq 1 ] && break; sleep 5; done; \
     if [ $ok -eq 1 ]; then \
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        bash ca-certificates tzdata \
+        bash ca-certificates tzdata docker-cli \
         nmap sqlmap whatweb nikto hydra gobuster john hashcat masscan dirb \
         ffuf seclists \
         jadx apktool arjun \

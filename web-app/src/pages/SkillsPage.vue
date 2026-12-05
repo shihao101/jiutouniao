@@ -15,13 +15,14 @@
         <b class="mono">{{ s.id }}</b> · {{ s.title }}
         <span v-if="s.risk_profile" class="chip" style="color:var(--gold);margin-left:6px">{{ s.risk_profile }}</span>
         <div style="margin-top:6px"><span v-for="t in (s.tags || [])" :key="t" class="chip">{{ t }}</span></div>
-        <!-- v10.0.0（UI-11）：输入/输出契约与超时预算（v9.9.0 死注入修复后真实透出） -->
-        <div v-if="s.inputs_schema || s.outputs_schema || s.timeout_budget" style="color:var(--muted);font-size:11px;margin-top:5px">
+        <!-- v10.1：元数据合并单行（降噪） -->
+        <div class="sk-meta-line" style="color:var(--muted);font-size:11px;margin-top:5px;border-top:1px dashed var(--border);padding-top:6px">
           <span v-if="s.inputs_schema">入参 {{ Object.keys(s.inputs_schema).length }}</span>
           <span v-if="s.outputs_schema"> · 出参 {{ Object.keys(s.outputs_schema).length }}</span>
           <span v-if="s.timeout_budget"> · 超时预算 {{ s.timeout_budget }}s</span>
+          <span> · 剧本 {{ (s.body || '').length }} 字</span>
+          <span> · 点击查看全文</span>
         </div>
-        <div style="color:var(--muted);font-size:11.5px;margin-top:5px">完整剧本 {{ (s.body || '').length }} 字 · 点击查看</div>
       </div>
       <div v-if="!skillList.length" class="card" style="color:var(--muted);font-size:12px">该分类暂无技能</div>
     </div>

@@ -63,10 +63,11 @@ type Orchestrator struct {
 	creds    *credentials.Service // v5.5.0：结构化凭据仓库（方案 A；未配置主密钥时 Enabled()=false，工具 fail closed）
 	oob      *OOBCoord            // v7.0.0：OOB 回连通道管理器（三模式+auto 回退链；盲态类前置门与 ruled_out 降级的判据源）
 
-	mu      sync.Mutex
-	running map[string]context.CancelFunc // projectID -> 取消函数
-	tokens  map[string]int64              // projectID -> 累计 token（预算熔断）
-	cslimPath string                      // v8.3.4：cslim CLI 路径（空=未探测，fail-open）
+	mu        sync.Mutex
+	running   map[string]context.CancelFunc // projectID -> 取消函数
+	runCtxs   map[string]context.Context    // v10.0.2（P0-07 #13）：项目活运行上下文（Kill/停止即取消——Worker/执行器继承同一取消链，禁止 Background 替代）
+	tokens    map[string]int64              // projectID -> 累计 token（预算熔断）
+	cslimPath string                        // v8.3.4：cslim CLI 路径（空=未探测，fail-open）
 
 	askMu sync.Mutex
 	asks  map[string]chan string // askID -> 回答通道（向人提问屏障）
@@ -74,15 +75,21 @@ type Orchestrator struct {
 	inputMu sync.Mutex
 	inputs  map[string][]string // projectID -> 指挥室指令队列（运行中项目注入执行流）
 
-	loopMu    sync.Mutex
-	loops     map[string][]string // projectID -> loopback 请求的回环补跑阶段（F-03 修复：原先仅改状态不重跑）
-	engRegistry *EngineRegistry    // v9.1.0（方案 §10.3）：五引擎接口契约层（惰性构建）
-	sandbox     SandboxRunner      // v9.4.0（方案 V1.0 P0-04）：任务级隔离执行器（生产模式强制装配）
-	taskGraphs  map[string]*TaskGraph // v9.6.0（方案 V1.0 P0-05）：项目级任务图（project|stage 键；快照持久化）
-	tgMu        sync.Mutex            // v9.6.3：taskGraphs 并发保护（Kill 传播遍历 × 建档写入——race detector 实证）
-	schedulers  map[string]*schedulerEntry // v9.9.0（方案 V1.1 §4.2 R02）：项目级 Scheduler Worker
-	repo        *DomainRepository     // v9.9.0（方案 V1.1 §7.4 R06）：统一领域数据事实源
-	loopTotal map[string]int      // v5.9.0：projectID -> 项目级累计回环消费数（不清零，LoopbackMaxRuns 的真实口径）
+	loopMu      sync.Mutex
+	loops       map[string][]string                      // projectID -> loopback 请求的回环补跑阶段（F-03 修复：原先仅改状态不重跑）
+	engRegistry *EngineRegistry                          // v9.1.0（方案 §10.3）：五引擎接口契约层（惰性构建）
+	engRegOnce  sync.Once                                // BUG-V101-005（历史 BUG-CAND-05）：惰性构建并发安全——多项目 Worker 并发 RunSchedulerOnce 数据竞争修复
+	sandbox     SandboxRunner                            // v9.4.0（方案 V1.0 P0-04）：任务级隔离执行器（生产模式强制装配）
+	taskGraphs  map[string]*TaskGraph                    // v9.6.0（方案 V1.0 P0-05）：项目级任务图（project|stage 键；快照持久化）
+	tgMu        sync.Mutex                               // v9.6.3：taskGraphs 并发保护（Kill 传播遍历 × 建档写入——race detector 实证）
+	schedulers  map[string]*schedulerEntry               // v9.9.0（方案 V1.1 §4.2 R02）：项目级 Scheduler Worker
+	repo        *DomainRepository                        // v9.9.0（方案 V1.1 §7.4 R06）：统一领域数据事实源
+	repoOnce    sync.Once                                // v10.0.1（P1-03）：Repository 惰性初始化并发保护
+	retryMu     sync.Mutex                               // v10.0.1（P0-03）：失败重试记账并发保护
+	schedRetry  map[string]*schedRetryState              // v10.0.1（P0-03）：key=project|stage|taskID
+	sbxMu       sync.Mutex                               // v10.0.1（P0-02）：异步沙箱任务登记并发保护
+	sbxJobs     map[string]map[string]context.CancelFunc // v10.0.1（P0-02）：projectID → jobID → cancel
+	loopTotal   map[string]int                           // v5.9.0：projectID -> 项目级累计回环消费数（不清零，LoopbackMaxRuns 的真实口径）
 
 	liveMu sync.RWMutex
 	liveP  map[string]*store.Project // 运行中项目的活指针（修复：运行中改策略被流水线旧快照回写覆盖）
@@ -110,8 +117,8 @@ type Orchestrator struct {
 	// v4.8 W5 行为预算器：批量动作配额/空壳即停/冷却协议（引擎级，进程内状态）
 	batchMu    sync.Mutex
 	batchStats map[string]*batchBudgetState
-	inhMu     sync.Mutex
-	inhLogged map[string]bool // v8.4.0 §2.8：根域继承放行首次留痕去重
+	inhMu      sync.Mutex
+	inhLogged  map[string]bool // v8.4.0 §2.8：根域继承放行首次留痕去重
 
 	// v7.1.0 PAE 自主决策框架进程内状态（提议配额/深化硬顶/升维计数——账本事实在 bbolt autonomy 桶）
 	autoMu        sync.Mutex
@@ -137,7 +144,7 @@ type Orchestrator struct {
 	auxZeroMu     sync.Mutex     // v7.6.0（A1）：辅助线零有效产出连续计数
 	auxZeroStreak map[string]int // project|stage|kind -> 连续零产出次数（≥2 触发时间线告警）
 
-	skillLoads map[string]int // v7.6.0（D3）：project|stage -> load_skill 实际载入次数（收口硬字段数据源）
+	skillLoads  map[string]int // v7.6.0（D3）：project|stage -> load_skill 实际载入次数（收口硬字段数据源）
 	fanoutCalls map[string]int // v8.7.0 G1.6：project|stage -> spawn_subagent 实际派发次数（扇出软提示数据源）
 }
 
@@ -373,7 +380,7 @@ func NewOrchestrator(cfg *config.Config, st *store.Store, client llm.Client, exe
 		liveP:      map[string]*store.Project{},
 		projModel:  map[string]string{},
 		batchStats: map[string]*batchBudgetState{},
-		inhLogged: map[string]bool{},
+		inhLogged:  map[string]bool{},
 	}
 	// v7.0.0：OOB 回连通道管理器（ROE oob_callback=deny 时外部通道自动跳过，仅 A2 本地监听可用）
 	o.oob = NewOOBCoord(cfg.OOB, exec, func(pp *store.Project, stage, text string) {
@@ -896,7 +903,7 @@ var reservedBareTLDs = map[string]bool{
 // ① 后紧跟左括号（函数调用形态，实证 m.group( 开单）；
 // ② 恰被方括号包裹（正则字符类/数组下标语境，实证 [m.group] 开单）；
 // ③ 保留 TLD 且前一个非空白字符为 ( [ , = ——代码取值语境
-//（实证 key.test：eval(key.test) 属性访问被解析为域名开单；对照 nmap other.test 连接
+// （实证 key.test：eval(key.test) 属性访问被解析为域名开单；对照 nmap other.test 连接
 // 意图前邻空白非代码语境，保持提取拦截，靶场授权目标不漏拦）。
 func codeContextOccurrence(text string, idx, end int, tok string) bool {
 	if end < len(text) && text[end] == '(' {
@@ -921,7 +928,7 @@ func codeContextOccurrence(text string, idx, end int, tok string) bool {
 // isCodeContextBareToken v8.4.0（方案 v2 §4.6，复核 C1 修正）：裸域名候选的代码语境判定——
 // 逐出现位置判定，仅当该 token 的全部出现均为代码语境才从目标提取剔除；任一出现为
 // 网络对端形态（前邻空白/起始）即保持提取拦截。方向 fail-closed：注释尾巴
-//「evil.com(x)」不再能洗白命令主体的范围外目标（原「任一出现即剔除」实现存在
+// 「evil.com(x)」不再能洗白命令主体的范围外目标（原「任一出现即剔除」实现存在
 // 8 字符绕过面，复核 C1 修正）。
 func isCodeContextBareToken(text, tok string) bool {
 	start := 0
@@ -1774,7 +1781,17 @@ func (o *Orchestrator) isLocalPreAckReadonly(command string) bool {
 var localWriteishRe = regexp.MustCompile(`(?i)(?:^|\s)(?:rm|mv|chmod|chown|dd|tee|truncate|mkfs|shred|kill|pkill)\b|(?:^|\s)-delete\b|(?:^|\s)-exec\b|[<>]`)
 
 // governanceGates 统一命令治理链（v6.1.0 起第一道为授权门）。
+// v10.0.3（BUG-003）：包装层统一落审计——所有治理门 DENY 写 audit_events（追加不可变），
+// 与 E1-E5 网关路径（engines.go）的审计口径对齐；Evidence/Stream 留痕保持不变。
 func (o *Orchestrator) governanceGates(p *store.Project, stageID, command, channel string, skipProfile bool) string {
+	msg := o.governanceGatesCheck(p, stageID, command, channel, skipProfile)
+	if msg != "" {
+		o.auditDeny(p, stageID, channel, command, "governance-gates: "+msg)
+	}
+	return msg
+}
+
+func (o *Orchestrator) governanceGatesCheck(p *store.Project, stageID, command, channel string, skipProfile bool) string {
 	// v6.1.0（S1 修复方案①）：授权校验早于写门、风险分级与审批——原链路授权状态只是上下文
 	// 提示，非 Web 入口可启动未授权项目并让 L0 网络命令自动批准。显式 false 仅用于事故回滚。
 	if o.guardEnabled(func(g *config.GuardConfig) *bool { return g.EnforceAuthorization }) && !p.Authorized {
@@ -2037,6 +2054,7 @@ func (o *Orchestrator) DeleteProject(projectID string) error {
 	o.liveMu.Unlock()
 	o.mu.Lock()
 	delete(o.running, projectID)
+	delete(o.runCtxs, projectID)
 	delete(o.tokens, projectID)
 	delete(o.batchStats, projectID)
 	o.mu.Unlock()
@@ -2052,7 +2070,9 @@ func (o *Orchestrator) DeleteProject(projectID string) error {
 	o.chatMu.Lock()
 	delete(o.chatCancels, projectID)
 	o.chatMu.Unlock()
-	chatSessions.Reset(projectID)
+	if chatSessions != nil { // v10.0.2：全局会话注册表可空（最小装配场景）——删除路径不得 panic
+		chatSessions.Reset(projectID)
+	}
 	o.subMu.Lock()
 	delete(o.subRuns, projectID)
 	o.subMu.Unlock()
@@ -2356,6 +2376,10 @@ func (o *Orchestrator) StartProject(projectID string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	o.mu.Lock()
 	o.running[projectID] = cancel
+	if o.runCtxs == nil {
+		o.runCtxs = map[string]context.Context{}
+	}
+	o.runCtxs[projectID] = ctx
 	o.mu.Unlock()
 
 	// v7.7.2 修复（用户实报 某历史任务）：token 预算耗尽的 failed 项目手动续跑时
@@ -2388,6 +2412,7 @@ func (o *Orchestrator) StartProject(projectID string) error {
 func (o *Orchestrator) finishRun(projectID string) {
 	o.mu.Lock()
 	delete(o.running, projectID)
+	delete(o.runCtxs, projectID)
 	o.mu.Unlock()
 	// v9.9.1（方案 V1.1 §4.2 R02）：流水线结束停止 Scheduler。
 	o.StopScheduler(projectID)
@@ -2419,7 +2444,25 @@ func (o *Orchestrator) finishRun(projectID string) {
 }
 
 // RunStage 手动运行单个阶段头。
-func (o *Orchestrator) RunStage(projectID, stageID string) error {
+// shouldContinuePipeline BUG-V101-018（full-1 运行实测）：手动单阶段重跑收口 done
+// 且存在 pending 阶段时自动接续流水线的决策函数——全部收口走结项路径、重跑未收口
+// 保持失败显式语义、无 pending 无需接续。
+func (o *Orchestrator) shouldContinuePipeline(p *store.Project, stageID string) bool {
+	if st := p.StageStates[stageID]; st == nil || st.Status != "done" {
+		return false
+	}
+	if o.allStagesSettled(p) {
+		return false
+	}
+	for _, s := range p.StageStates {
+		if s != nil && s.Status == "pending" {
+			return true
+		}
+	}
+	return false
+}
+
+func (o *Orchestrator) RunStage(projectID, stageID string, continuePipeline ...bool) error {
 	p, err := o.store.GetProject(projectID)
 	if err != nil {
 		return err
@@ -2455,6 +2498,10 @@ func (o *Orchestrator) RunStage(projectID, stageID string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	o.mu.Lock()
 	o.running[projectID] = cancel
+	if o.runCtxs == nil {
+		o.runCtxs = map[string]context.Context{}
+	}
+	o.runCtxs[projectID] = ctx
 	o.mu.Unlock()
 	p.Status = "running"
 	p.FinishedAt = "" // v5.9.3：手动重跑同样清残留终态时间（与 Start 同口径）
@@ -2466,9 +2513,20 @@ func (o *Orchestrator) RunStage(projectID, stageID string) error {
 	o.liveMu.Lock()
 	o.liveP[projectID] = p
 	o.liveMu.Unlock()
+	// BUG-V101-018：continue_pipeline 语义——重跑收口 done 且存在 pending 阶段时，
+	// 在 finishRun 清理完成后自动接续流水线（defer 注册序先于 finishRun → LIFO 后执行）。
+	doContinue := len(continuePipeline) > 0 && continuePipeline[0]
 	go func() {
 		defer o.recoverEnginePanic(p, stageID, "runStage") // v8.2.0 E7
 		defer cancel()
+		defer func() {
+			if doContinue && o.shouldContinuePipeline(p, stageID) {
+				o.log(p, "", "🔗 重跑收口且存在待续阶段——自动接续流水线（continue_pipeline）")
+				if err := o.StartProject(projectID); err != nil {
+					o.log(p, "", "⚠ 流水线接续失败："+err.Error())
+				}
+			}
+		}()
 		defer o.finishRun(projectID)
 		_ = o.runStage(ctx, p, stageID)
 		// v2.3.3：手动重跑的阶段若收口且全部阶段已完成 → 自动结项（done + 导出工件），
@@ -2485,9 +2543,25 @@ func (o *Orchestrator) RunStage(projectID, stageID string) error {
 				return
 			}
 		}
+		// BUG-V101-018：未启用接续且重跑收口且存在 pending——显式留痕待续状态（不再静默 paused）
+		if st := p.StageStates[stageID]; st != nil && st.Status == "done" {
+			if pend := o.hasPendingStages(p); pend {
+				o.log(p, "", "⏸ 重跑收口，存在待续阶段——流水线待续跑（POST /start 或重跑时传 continue_pipeline）")
+			}
+		}
 		o.refreshProjectStatus(p)
 	}()
 	return nil
+}
+
+// hasPendingStages BUG-V101-018：是否存在 pending 阶段（接续决策与留痕共用）。
+func (o *Orchestrator) hasPendingStages(p *store.Project) bool {
+	for _, s := range p.StageStates {
+		if s != nil && s.Status == "pending" {
+			return true
+		}
+	}
+	return false
 }
 
 // Kill 一键熔断：取消流水线、杀进程、撤审批。
@@ -2503,12 +2577,30 @@ func (o *Orchestrator) Kill(projectID, reason string) error {
 		cancel()
 	}
 	o.exec.KillAll(projectID)
+	// v10.0.1（P0-02）：Kill 传播到异步沙箱任务——ctx 取消 → 容器进程终止 → job 置 cancelled。
+	o.killSbxJobs(projectID)
 	// v9.6.2（方案 V1.0 §7.4 V2）：停止传播到全部阶段任务图（CANCELLED 持久化）。
 	o.PropagateKillToTaskGraphs(projectID)
 	// v9.7.2（方案 V1.1 §3.4 V3）：停止传播到执行凭据——全部 active Permit 事务内 revoked。
 	o.RevokePermitsOnKill(projectID)
+	// v10.0.3（BUG-007）：Kill 主链落 audit_events（STATE_CHANGE，追加不可变）——§12.2 要求
+	// 「Kill 审计」；此前 Kill/Permit 批量撤销只在 Evidence/Stream 留痕，审计台账不可见。
+	_, _ = o.store.AddAuditEvent(&store.AuditEventRecord{
+		ProjectID:  projectID,
+		Action:     "kill-switch: 项目熔断（reason=" + truncateText(reason, 120) + "；子进程/沙箱 job/任务图/在途审批/active Permit 全部终止）",
+		Decision:   "STATE_CHANGE",
+		ReasonCode: "kill-switch",
+		Actor:      "operator",
+	})
 	// v9.9.1（方案 V1.1 §4.2 R02）：Kill 停止 Scheduler（与任务图/Permit 同链）。
 	o.StopScheduler(projectID)
+	// v10.0.2（K2，用户实报项目（ID 已脱敏））：熔断即清理运行登记表——否则 goroutine
+	// 收尾前 IsRunning 恒真，项目删除被"仍在运行"永久拒绝（收尾 goroutine 的 finishRun
+	// 幂等，双删无害）。
+	o.mu.Lock()
+	delete(o.running, projectID)
+	delete(o.runCtxs, projectID)
+	o.mu.Unlock()
 	o.approver.CancelProject(projectID)
 	o.CancelProjectAsks(projectID)
 	// v3.6.0：级联终止在途子代理
@@ -2934,7 +3026,7 @@ func (o *Orchestrator) runStage(ctx context.Context, p *store.Project, stageID s
 	}
 
 	sys := strings.Join([]string{
-		"[[HEAD:" + stageID + "]]", // 头标记：供 Mock/审计识别当前阶段
+		"[[HEAD:" + stageID + "]]",    // 头标记：供 Mock/审计识别当前阶段
 		o.coreLoopFor(stageID, state), // v8.7.0 B2：通用核+阶段附加+续跑附加
 		head.Body,
 	}, "\n\n")
@@ -3701,6 +3793,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, p *store.Project, stageID s
 			Type: "command", Input: truncateText(tc.Name+" "+tc.Arguments, 200),
 			Output: "Kill Switch 已触发（" + truncateText(p.KillReason, 120) + "）：停止后不接受新动作",
 			Risk:   tools.Forbidden, ApprovedBy: "kill-switch-gate"})
+		o.auditDeny(p, stageID, tc.Name, tc.Name+" "+tc.Arguments, "kill-switch-gate") // BUG-003
 		o.log(p, stageID, "⛔ Kill Switch 拦截（分发器）：项目已熔断，工具调用被拒绝——"+tc.Name)
 		return "执行被拦截：项目已熔断（Kill Switch）——停止后不接受新动作；人工恢复请显式重新启动项目"
 	}
@@ -3727,6 +3820,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, p *store.Project, stageID s
 		_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
 			Type: "command", Input: truncateText(tc.Name+" "+tc.Arguments, 200),
 			Output: "S1 阶段工具门拦截：被动侦察阶段禁用 " + tc.Name, Risk: tools.Forbidden, ApprovedBy: "s1-tool-gate"})
+		o.auditDeny(p, stageID, tc.Name, tc.Name+" "+tc.Arguments, "s1-tool-gate") // BUG-003
 		return "执行被拦截（S1 阶段工具门）：" + tc.Name + " 不属于 S1 被动侦察阶段——目标侧探测/执行/子代理/提议类动作统一在 S2 及以后按授权与审批执行；本阶段请使用被动查询通道（CT/DNS/WHOIS/测绘）。"
 	}
 
@@ -3778,16 +3872,30 @@ func (o *Orchestrator) dispatch(ctx context.Context, p *store.Project, stageID s
 				if writeFileDangerRe.MatchString(content) {
 					risk = tools.L2High
 				}
-				decision, aerr := o.approver.Request(ctx, p.ID, stageID,
-					"write_file "+path+"（非交付物/后门特征落盘，内容摘要: "+truncateText(content, 120)+"）", risk)
+				// BUG-V101-006 修复（v10.1.0 全流程验证，历史 BUG-CAND-04）：write_file 遗留
+				// approver.Request 迁移至 ActionRequest+Permit 口径（T05-GOVERNED(write_file)）——
+				// 批准即签发 Permit、执行前原子消费（摘要绑定/重放拒绝/授权版本一致性），
+				// 与 run_command/shell 通道同级；原实现无 Permit 绑定（审批通过即可绕过
+				// 摘要一致性与单次消费语义）。
+				wfText := fmt.Sprintf("write_file %s（非交付物/后门特征落盘，内容摘要: %s）", path, truncateText(content, 120))
+				wfReq := o.buildActionRequest(p, stageID, "write_file", wfText, risk) // T05-GOVERNED(write_file)
+				decision, permitID, aerr := o.approver.RequestAction(ctx, &wfReq)
 				if aerr != nil {
 					return "写入被拒绝: " + aerr.Error()
 				}
-				if decision == "rejected" {
-					return "写入被拒绝（人工审批）：" + path
+				if permitID != "" {
+					if errTxt := o.approver.ValidateAndConsumePermit(permitID, wfReq.Digest()); errTxt != "" {
+						_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+							Type: "file", Input: "写入 " + truncateText(path, 120),
+							Output: "PERMIT_GATE: " + errTxt, Risk: tools.Forbidden, ApprovedBy: "permit-gate"})
+						return "写入被拒绝（Permit 校验失败）：" + errTxt
+					}
 				}
 				if decision == "timeout" {
 					return "写入审批超时未批准：" + path + "（工单已标 expired，可拆分或改交 deliverables）"
+				}
+				if decision != "approved" && decision != "auto-approved" {
+					return "写入被拒绝（人工审批）：" + path
 				}
 			}
 		}
@@ -4000,7 +4108,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, p *store.Project, stageID s
 			Exploitability: s("exploitability"), Claims: claims, // v4.6 E1/E4
 			Preconditions: preconds, Refutations: refutations, // v9.0.0 确证四件套
 			CandidateRef: candidateRef, // v9.0.0 候选溯源
-			Source:       src, // v9.0.0 来源溯源（§1.2 工具告警不单独确证）
+			Source:       src,          // v9.0.0 来源溯源（§1.2 工具告警不单独确证）
 		}
 		if f.Exploitability != "" && f.Exploitability != "verified" && f.Exploitability != "conditional" && f.Exploitability != "untested" {
 			f.Exploitability = ""
@@ -4441,7 +4549,21 @@ func (o *Orchestrator) dispatch(ctx context.Context, p *store.Project, stageID s
 		}
 		return out
 	case "load_skill": // 移植 strix load_skill：运行时注入技能剧本
+		// v10.0.2（P1-04）：Schema 运行时校验真实接线——调用方随 load_skill 传入
+		// args 时按技能 inputs_schema 执行前校验（required/type），非法即拒绝注入。
 		if sk := o.skills.Get(s("id")); sk != nil {
+			if argsAny, hasArgs := args["args"]; hasArgs && sk.InputsSchema != nil {
+				argsMap, _ := argsAny.(map[string]any)
+				if verr := ValidateSkillInputs(sk, argsMap); verr != nil {
+					_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+						Type: "command", Input: "load_skill " + sk.ID,
+						Output: "SKILL_INPUT_REJECTED: " + verr.Error(), Risk: "L0", ApprovedBy: "skill-schema-gate"})
+					return "SKILL_INPUT_REJECTED(拒绝注入)：" + verr.Error()
+				}
+			}
+			if sk.TimeoutBudget > 0 {
+				o.log(p, stageID, fmt.Sprintf("📖 载入技能 %s（超时预算 %ds——技能驱动的命令执行受该预算约束）", sk.ID, sk.TimeoutBudget))
+			}
 			// v7.0.0 盲态前置门：盲态类技能在 OOB 通道不可用时拒绝注入（防"无回连盲测"白烧轮次）
 			if msg := o.blindSkillGate(p, sk.ID); msg != "" {
 				o.log(p, stageID, "🚫 盲态技能门拦截: "+sk.ID)
@@ -4868,16 +4990,25 @@ func (o *Orchestrator) dispatch(ctx context.Context, p *store.Project, stageID s
 		}
 		approvedBy := "auto"
 		// v9.8.0（方案 V1.1 §3.6 R01）：hexstrike 批准签发 Permit——执行前原子消费。
-		decision, permitID, err := o.approver.RequestWithPermit(ctx, p.ID, stageID,
-			"[hexstrike] "+cmd, risk)
+		// v10.0.2（P0-02）：hexstrike 统一 ActionRequest 口径（摘要一致性修复）。
+		hxReq := o.buildActionRequest(p, stageID, "hexstrike_command", "[hexstrike] "+cmd, risk)
+		decision, permitID, err := o.approver.RequestAction(ctx, &hxReq)
 		if err == nil && permitID != "" {
-			if errTxt := o.approver.ValidateAndConsumePermit(permitID,
-				approvalDigest(stageID, "[hexstrike] "+cmd, risk)); errTxt != "" {
+			if errTxt := o.approver.ValidateAndConsumePermit(permitID, hxReq.Digest()); errTxt != "" {
 				_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
 					Type: "command", Input: truncateText(cmd, 200),
 					Output: "PERMIT_GATE: " + errTxt, Risk: tools.Forbidden, ApprovedBy: "permit-gate"})
 				o.log(p, stageID, "⛔ Permit 校验失败（hexstrike permit-gate）："+errTxt)
 				return "HexStrike 执行被拒绝（Permit 校验失败）：" + errTxt
+			}
+			// BUG-V101-004 修复（v10.1.0 全流程验证，历史 BUG-CAND-02）：hexstrike 补红队卡
+			// 执行时配额消费（P1-01 同级口径——此前该通道卡配额永不耗尽，构成配额旁路）。
+			if cerr := o.approver.ConsumeRTCardForExecution(p.ID, "[hexstrike] "+cmd, stageID, "hexstrike_command"); cerr != nil {
+				_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+					Type: "command", Input: truncateText(cmd, 200),
+					Output: "RT_QUOTA_GATE: " + cerr.Error(), Risk: tools.Forbidden, ApprovedBy: "rt-quota-gate"})
+				o.log(p, stageID, "⛔ 红队卡配额失败（hexstrike rt-quota-gate）："+cerr.Error())
+				return "HexStrike 执行被拒绝（红队卡配额失败）：" + cerr.Error()
 			}
 		}
 		if err != nil {
@@ -5704,12 +5835,35 @@ func (o *Orchestrator) dispatch(ctx context.Context, p *store.Project, stageID s
 		if msg := o.governanceGates(p, stageID, command, "shell_open", false); msg != "" {
 			return msg
 		}
-		decision, err := o.approver.Request(ctx, p.ID, stageID, fmt.Sprintf("打开交互会话: %s\n原因: %s", maskSensitiveText(command), maskSensitiveText(reason)), risk)
+		// v10.0.1（P0-02/P1-01）：shell_open 统一 Permit 消费——批准即签发，会话进程
+		// 创建前原子消费（与 run_command 同级；原实现只 Request 不签发 Permit，构成旁路）。
+		// v10.0.2（P0-02）：shell_open 统一 ActionRequest 口径（摘要一致性修复）。
+		shellOpenText := fmt.Sprintf("打开交互会话: %s\n原因: %s", command, reason)
+		soReq := o.buildActionRequest(p, stageID, "shell_open", shellOpenText, risk) // T05-GOVERNED(shell_open)
+		decision, permitID, err := o.approver.RequestAction(ctx, &soReq)
 		if err != nil {
 			return "审批异常: " + err.Error()
 		}
 		if decision != "approved" && decision != "auto-approved" {
 			return "人工审批拒绝打开该会话。"
+		}
+		if permitID != "" {
+			// T05-GOVERNED(shell_open)
+			// BUG-V101-003 修复（v10.1.0 全流程验证，历史 BUG-CAND-03）：对齐 run_command
+			// 正确治理序——先 Permit 原子消费、后红队卡配额消费。原序（先卡后 Permit）在
+			// Permit 校验失败时白烧卡配额（治理顺序缺陷，§3.3 明令检查项）。
+			if errTxt := o.approver.ValidateAndConsumePermit(permitID, soReq.Digest()); errTxt != "" {
+				_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+					Type: "command", Input: "[shell] " + truncateText(command, 100),
+					Output: "PERMIT_GATE: " + errTxt, Risk: tools.Forbidden, ApprovedBy: "permit-gate"})
+				return "会话创建被拒绝（Permit 校验失败）：" + errTxt
+			}
+			if cerr := o.approver.ConsumeRTCardForExecution(p.ID, shellOpenText, stageID, "shell_open"); cerr != nil {
+				_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+					Type: "command", Input: "[shell] " + truncateText(command, 100),
+					Output: "RT_QUOTA_GATE: " + cerr.Error(), Risk: tools.Forbidden, ApprovedBy: "rt-quota-gate"})
+				return "会话创建被拒绝（红队卡配额失败）：" + cerr.Error()
+			}
 		}
 		sess, err := o.exec.StartShell(p.ID, command, 0)
 		if err != nil {
@@ -5735,12 +5889,32 @@ func (o *Orchestrator) dispatch(ctx context.Context, p *store.Project, stageID s
 		if risk == tools.Forbidden {
 			return "拒绝写入：输入命中破坏性操作禁令（交互会话通道同等受控——改用合规只读命令或走审批流程）。"
 		}
-		decision, aerr := o.approver.Request(ctx, p.ID, stageID, fmt.Sprintf("会话 %s 注入输入: %s", sessID, truncateText(maskSensitiveText(input), 120)), risk)
+		// v10.0.1（P0-02/P1-01）：shell_write 统一 Permit 消费（注入通道与主执行同级）。
+		writeAction := fmt.Sprintf("会话 %s 注入输入: %s", sessID, truncateText(input, 120))
+		// v10.0.2（P0-02）：shell_write 统一 ActionRequest 口径（摘要一致性修复）。
+		swReq := o.buildActionRequest(p, stageID, "shell_write", writeAction, risk) // T05-GOVERNED(shell_write)
+		decision, permitID, aerr := o.approver.RequestAction(ctx, &swReq)
 		if aerr != nil {
 			return "审批异常: " + aerr.Error()
 		}
 		if decision != "approved" && decision != "auto-approved" {
 			return "人工审批拒绝该会话输入。"
+		}
+		if permitID != "" {
+			// T05-GOVERNED(shell_write)
+			// BUG-V101-003 修复（同 shell_open）：先 Permit 原子消费、后红队卡配额消费。
+			if errTxt := o.approver.ValidateAndConsumePermit(permitID, swReq.Digest()); errTxt != "" {
+				_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+					Type: "command", Input: "[shell-write→" + sessID + "] " + truncateText(input, 100),
+					Output: "PERMIT_GATE: " + errTxt, Risk: tools.Forbidden, ApprovedBy: "permit-gate"})
+				return "会话输入被拒绝（Permit 校验失败）：" + errTxt
+			}
+			if cerr := o.approver.ConsumeRTCardForExecution(p.ID, writeAction, stageID, "shell_write"); cerr != nil {
+				_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+					Type: "command", Input: "[shell-write→" + sessID + "] " + truncateText(input, 100),
+					Output: "RT_QUOTA_GATE: " + cerr.Error(), Risk: tools.Forbidden, ApprovedBy: "rt-quota-gate"})
+				return "会话输入被拒绝（红队卡配额失败）：" + cerr.Error()
+			}
 		}
 		if err := o.exec.WriteShell(p.ID, sessID, input, s("enter") != "false"); err != nil {
 			return "错误: " + err.Error()
@@ -5777,6 +5951,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, p *store.Project, stageID s
 			Type: "command", Input: truncateText(tc.Name+" "+tc.Arguments, 200),
 			Output: "未知工具被拒绝（unknown-tool-gate）",
 			Risk:   tools.Forbidden, ApprovedBy: "unknown-tool-gate"})
+		o.auditDeny(p, stageID, tc.Name, tc.Name+" "+tc.Arguments, "unknown-tool-gate") // BUG-003
 		o.log(p, stageID, "⛔ 未知工具被拒绝（PEP-07）："+tc.Name)
 		return "错误: 未知工具 " + tc.Name + "（未被工具面注册——默认拒绝，不可由模型自选风险级别）"
 	}
@@ -5808,15 +5983,20 @@ func (o *Orchestrator) toolRunCommand(ctx context.Context, p *store.Project, sta
 	if risk == tools.Forbidden {
 		o.log(p, stageID, "⛔ 拒绝破坏性命令（红线）: "+truncateText(command, 120))
 		_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID, Type: "command", Input: command, Output: "被护栏拒绝（破坏性操作禁令）", Risk: risk, ApprovedBy: "forbidden-gate"})
+		o.auditDeny(p, stageID, "run_command", command, "forbidden-gate") // BUG-003
 		return "拒绝执行：该命令命中破坏性操作禁令。请改用最小影响方式。"
 	}
 	approvedBy := "auto"
 	// v5.6.1（审计 RunB#8）：审批工单 Action 统一脱敏——命令含内联凭据时不再明文落审批记录
 	// v9.7.0（方案 V1.1 §3.4 W-C）：批准签发 Permit——执行前原子消费，摘要不一致/过期/重放拒绝。
-	decision, permitID, err := o.approver.RequestWithPermit(ctx, p.ID, stageID, command, risk)
+	// v10.0.1（P1-01）：完整 ActionRequest 绑定——目标/通道/授权版本/执行档进摘要，
+	// 任一篡改执行前原子消费拒绝。
+	// T05-GOVERNED(run_command)
+	cmdReq := o.buildActionRequest(p, stageID, "run_command", command, risk)
+	decision, permitID, err := o.approver.RequestAction(ctx, &cmdReq)
 	if err == nil && permitID != "" {
 		// v9.7.0（方案 V1.1 §3.4 W-C）：执行前 Permit 原子消费+审计（成功与失败双向留痕）。
-		if errTxt := o.approver.ValidateAndConsumePermit(permitID, approvalDigest(stageID, command, risk)); errTxt != "" {
+		if errTxt := o.approver.ValidateAndConsumePermit(permitID, cmdReq.Digest()); errTxt != "" {
 			_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
 				Type: "command", Input: truncateText(command, 200),
 				Output: "PERMIT_GATE: " + errTxt, Risk: tools.Forbidden, ApprovedBy: "permit-gate"})
@@ -5826,6 +6006,13 @@ func (o *Orchestrator) toolRunCommand(ctx context.Context, p *store.Project, sta
 		_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
 			Type: "approval", Input: "permit " + permitID,
 			Output: "Permit 原子消费成功（单次），放行执行", ApprovedBy: "permit-gate"})
+		// v10.0.2（P1-01）：红队卡配额执行时消费——失败即阻断（不得仅记日志继续执行）。
+		if cerr := o.approver.ConsumeRTCardForExecution(p.ID, command, stageID, "run_command"); cerr != nil {
+			_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+				Type: "command", Input: truncateText(command, 200),
+				Output: "RT_QUOTA_GATE: " + cerr.Error(), Risk: tools.Forbidden, ApprovedBy: "rt-quota-gate"})
+			return "执行被拒绝（红队卡配额失败）：" + cerr.Error()
+		}
 	}
 	if err != nil {
 		return "审批异常: " + err.Error()
@@ -5844,7 +6031,15 @@ func (o *Orchestrator) toolRunCommand(ctx context.Context, p *store.Project, sta
 		}
 	}
 	start := time.Now()
-	res, err := o.exec.Run(ctx, p.ID, command, o.cfg.Engine.CommandTimeoutSec)
+	// v10.0.1（P0-02 统一 SandboxManager）：执行统一入口——沙箱装配时经
+	// Prepare/Run/Destroy 全生命周期（生产模式无 Runner fail-closed）；清理失败强制留痕。
+	sbxTaskID := "cmd-" + fmt.Sprintf("%d", time.Now().UnixNano()%1000000)
+	sbxOut := o.sandboxedExec(ctx, p.ID, sbxTaskID, command, o.cfg.Engine.CommandTimeoutSec)
+	err = sbxOut.err
+	var res *tools.Result
+	if sbxOut.err == nil || sbxOut.stdout != "" {
+		res = &tools.Result{Stdout: sbxOut.stdout, Stderr: sbxOut.stderr, ExitCode: sbxOut.exit}
+	}
 	dur := time.Since(start).Milliseconds()
 	out := ""
 	exit := 0
@@ -5879,8 +6074,8 @@ func (o *Orchestrator) toolRunCommand(ctx context.Context, p *store.Project, sta
 	// 不再明文落证据链（模型实时回执不脱敏，保持测试能力）。
 	_, _ = o.store.AddEvidence(&store.EvidenceRecord{
 		ProjectID: p.ID, Stage: stageID, Type: "command",
-		Input: maskSensitiveText(command), Output: truncateText(maskSensitiveText(out), 2000), Risk: risk,
-		ApprovedBy: approvedBy, ExitCode: exit, DurationMs: dur,
+		Input: maskSensitiveText(command), Output: fmt.Sprintf("sandbox=%d %s", map[bool]int{true: 1, false: 0}[sbxOut.viaSandbox], truncateText(maskSensitiveText(out), 1900)), Risk: risk,
+		ApprovedBy: approvedBy, ExitCode: exit, DurationMs: dur, CorrelationID: cmdReq.CorrelationID,
 	})
 	if spilled != "" {
 		o.log(p, stageID, "📦 大输出溢出落盘: "+spilled)
@@ -5943,9 +6138,12 @@ func (o *Orchestrator) toolRunAsync(ctx context.Context, p *store.Project, stage
 	}
 	approvedBy := "auto"
 	// v9.7.1（方案 V1.1 §3.6 M2）：run_async 执行前 Permit 原子消费（与 run_command 同级）。
-	decision, permitID, err := o.approver.RequestWithPermit(ctx, p.ID, stageID, command, risk)
+	// v10.0.1（P1-01）：完整 ActionRequest 绑定。
+	// T05-GOVERNED(run_async)
+	asyncReq := o.buildActionRequest(p, stageID, "run_async", command, risk)
+	decision, permitID, err := o.approver.RequestAction(ctx, &asyncReq)
 	if err == nil && permitID != "" {
-		if errTxt := o.approver.ValidateAndConsumePermit(permitID, approvalDigest(stageID, command, risk)); errTxt != "" {
+		if errTxt := o.approver.ValidateAndConsumePermit(permitID, asyncReq.Digest()); errTxt != "" {
 			_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
 				Type: "command", Input: truncateText(command, 200),
 				Output: "PERMIT_GATE: " + errTxt, Risk: tools.Forbidden, ApprovedBy: "permit-gate"})
@@ -5955,6 +6153,13 @@ func (o *Orchestrator) toolRunAsync(ctx context.Context, p *store.Project, stage
 		_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
 			Type: "approval", Input: "permit " + permitID,
 			Output: "Permit 原子消费成功（run_async 单次）", ApprovedBy: "permit-gate"})
+		// v10.0.2（P1-01）：红队卡配额执行时消费——失败即阻断。
+		if cerr := o.approver.ConsumeRTCardForExecution(p.ID, command, stageID, "run_async"); cerr != nil {
+			_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+				Type: "command", Input: truncateText(command, 200),
+				Output: "RT_QUOTA_GATE: " + cerr.Error(), Risk: tools.Forbidden, ApprovedBy: "rt-quota-gate"})
+			return "后台执行被拒绝（红队卡配额失败）：" + cerr.Error()
+		}
 	}
 	if err != nil {
 		return "审批异常: " + err.Error()
@@ -5967,30 +6172,38 @@ func (o *Orchestrator) toolRunAsync(ctx context.Context, p *store.Project, stage
 		approvedBy = "human"
 		o.log(p, stageID, "✔ 人工批准后台执行: "+truncateText(command, 120))
 	}
-	// v9.9.0（方案 V1.1 §5.4 R03）：沙箱装配时通过 SandboxRunner 隔离执行。
+	// v10.0.1（P0-02 统一 SandboxManager）：沙箱装配时启动真异步任务——
+	// 先写 job 文件 state=running 并立即返回 JobID（不再同步 h.Run 冒充后台）；
+	// 后台 goroutine 完成后按真实退出码置 finished/failed/cancelled 并写 Evidence。
 	if o.sandbox != nil {
-		h, perr := o.sandbox.Prepare(ctx, "async-"+fmt.Sprintf("%d", time.Now().UnixNano()), p.ID)
-		if perr != nil {
-			return "错误: 沙箱创建失败——" + perr.Error()
+		jobID, serr := o.sbxAsyncSandboxRun(p, stageID, command, risk, approvedBy, timeoutSec)
+		if serr != nil {
+			return "错误: 沙箱后台任务创建失败——" + serr.Error()
 		}
-		stdout, stderr, code, _ := h.Run(ctx, []string{"/bin/bash", "-c", command})
-		_ = h.Destroy(ctx)
-		jobID := fmt.Sprintf("sbx-%d", time.Now().UnixNano()%100000)
-		asyncDir := filepath.Join("projects", p.ID, ".async")
-		_ = os.MkdirAll(asyncDir, 0o750)
-		_ = os.WriteFile(filepath.Join(asyncDir, "job-"+jobID+".json"), []byte(fmt.Sprintf(
-			`{"id":"%s","command":%q,"state":"finished","exit_code":%d,"sandbox":true}`, jobID, command, code)), 0o640)
-		_ = os.WriteFile(filepath.Join(asyncDir, "job-"+jobID+".log"), []byte(stdout+stderr), 0o640)
-		o.log(p, stageID, fmt.Sprintf("🧫 沙箱后台执行完成（job=%s exit=%d stdout=%d bytes）", jobID, code, len(stdout)))
-		return fmt.Sprintf("沙箱后台执行完成 job=%s（exit=%d stdout=%d bytes）——结果已写入 .async/", jobID, code, len(stdout))
+		o.log(p, stageID, fmt.Sprintf("🚀 沙箱后台任务 %s 已启动（真异步，期间继续其他工作）：%s", jobID, truncateText(command, 100)))
+		return fmt.Sprintf("沙箱后台任务已启动 job=%s 真异步（用 poll_async 或 .async/job-%s.json 查询状态，收口前确认已结束）。", jobID, jobID)
 	}
 	job, err := o.exec.StartAsync(p.ID, command, timeoutSec)
 	if err != nil {
 		return "错误: 后台启动失败 " + err.Error() + "（可回退 run_command 或 nohup 约定）"
 	}
-	_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID, Type: "command", Input: "[async] " + maskSensitiveText(command), Output: "job=" + job.ID + " log=" + job.LogPath, Risk: risk, ApprovedBy: approvedBy})
+	_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID, Type: "command", Input: "[async] " + maskSensitiveText(command), Output: "job=" + job.ID + " log=" + job.LogPath, Risk: risk, ApprovedBy: approvedBy, CorrelationID: asyncReq.CorrelationID})
 	o.log(p, stageID, fmt.Sprintf("🚀 后台任务 %s 已启动（超时 %ds，期间继续其他工作）：%s", job.ID, int(job.Timeout.Seconds()), truncateText(command, 100)))
 	return fmt.Sprintf("后台任务已启动 job=%s log=%s（超时 %ds）。\n立即用 poll_async 收结果而非同步等待；期间继续其他子任务。收口前必须确认其已结束（引擎会在流水线结束时强制清理）。", job.ID, job.LogPath, int(job.Timeout.Seconds()))
+}
+
+// buildActionRequest v10.0.1（P1-01）：构造完整规范化 ActionRequest（目标/工具/授权版本/执行档绑定）。
+func (o *Orchestrator) buildActionRequest(p *store.Project, stage, tool, command, risk string) ActionRequest {
+	req := ActionRequest{ProjectID: p.ID, Stage: stage, Tool: tool, Command: command,
+		Risk: risk, Target: p.Target,
+		// v10.0.2（P1-03）：动作关联标识在 ActionRequest 创建时生成一次，
+		// 贯通 Approval→Permit→Evidence→AuditEvent（不得各环节重新生成）。
+		CorrelationID: fmt.Sprintf("corr-%d", time.Now().UnixNano())}
+	if ap, err := o.store.GetProject(p.ID); err == nil {
+		req.Profile = ap.ExecutionProfile
+	}
+	req.ScopeROEVersion = approvalAuthVersion(o.store, p.ID)
+	return req
 }
 
 // batchRiskRank 风险序（用于批量拆分前后风险一致性校验：Forbidden > L2 > L1 > L0）。
@@ -6029,7 +6242,8 @@ func (o *Orchestrator) toolRunBatch(ctx context.Context, p *store.Project, stage
 		return note
 	}
 	// v5.3.1 P0-2：治理门统一接线（与 run_async 同级，不因拆分绕过）
-	if msg := o.governanceGates(p, stageID, command, "run_async", false); msg != "" {
+	// v10.0.3（BUG-CAND-13）：通道标签如实标注 run_batch（原误标 run_async，审计留痕与实际工具不符）
+	if msg := o.governanceGates(p, stageID, command, "run_batch", false); msg != "" {
 		return msg
 	}
 	// v6.2.0（S2-②）：批量实例逐目标范围校验——模板含 {{TARGET}} 无字面主机，治理门对模板文本
@@ -6069,7 +6283,12 @@ func (o *Orchestrator) toolRunBatch(ctx context.Context, p *store.Project, stage
 		}
 	}
 	desc := fmt.Sprintf("批量后台执行（%d 目标，逐目标隔离）: %s\n原因: %s", len(targets), maskSensitiveText(command), maskSensitiveText(reason))
-	decision, err := o.approver.Request(ctx, p.ID, stageID, desc, templateRisk)
+	// v10.0.2 复验修复（P0-02）：run_batch 统一 ActionRequest——Permit 签发+执行前原子消费
+	//（此前旧 Request 审批后直接 StartBatch，构成无 Permit 消费的受控执行入口）。
+	// T05-GOVERNED(run_batch)
+	batchReq := o.buildActionRequest(p, stageID, "run_batch", desc, templateRisk)
+	batchReq.CorrelationID = fmt.Sprintf("corr-%d", time.Now().UnixNano())
+	decision, permitID, err := o.approver.RequestAction(ctx, &batchReq)
 	if err != nil {
 		return "审批异常: " + err.Error()
 	}
@@ -6078,10 +6297,69 @@ func (o *Orchestrator) toolRunBatch(ctx context.Context, p *store.Project, stage
 			Input: "[batch] " + maskSensitiveText(command), Output: "人工拒绝（" + strconv.Itoa(len(targets)) + " 目标）", Risk: templateRisk, ApprovedBy: "human-rejected"})
 		return "人工审批拒绝该批量任务。请说明替代方案或收口本阶段。"
 	}
+	if permitID != "" {
+		if errTxt := o.approver.ValidateAndConsumePermit(permitID, batchReq.Digest()); errTxt != "" {
+			_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+				Type: "command", Input: "[batch] " + truncateText(maskSensitiveText(command), 160),
+				Output: "PERMIT_GATE: " + errTxt, Risk: tools.Forbidden, ApprovedBy: "permit-gate",
+				CorrelationID: batchReq.CorrelationID})
+			return "批量执行被拒绝（Permit 校验失败）：" + errTxt
+		}
+	}
+	// v10.0.2（P1-01）：run_batch 纳入红队卡执行时消费——失败即阻断。
+	if cerr := o.approver.ConsumeRTCardForExecution(p.ID, command, stageID, "run_batch"); cerr != nil {
+		_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+			Type: "command", Input: "[batch] " + truncateText(maskSensitiveText(command), 160),
+			Output: "RT_QUOTA_GATE: " + cerr.Error(), Risk: tools.Forbidden, ApprovedBy: "rt-quota-gate",
+			CorrelationID: batchReq.CorrelationID})
+		return "批量执行被拒绝（红队卡配额失败）：" + cerr.Error()
+	}
 	approvedBy := "auto"
 	if decision == "approved" {
 		approvedBy = "human"
 		o.log(p, stageID, fmt.Sprintf("✔ 人工批准批量执行（%d 目标）", len(targets)))
+	}
+	// v10.0.3（BUG-008，P0）：沙箱装配时批量逐目标进容器执行——原实现无条件走
+	// exec.StartBatch（宿主 LocalExecutor），批量扫描通道（nuclei/httpx/ffuf 等 S2 纪律
+	// 强制通道）整体绕过沙箱隔离面（实测宿主 hostname/cgroup/无 /work 挂载取证）。
+	// 沙箱路径复用异步沙箱 job 体系：逐目标独立容器/超时/取消/Kill 级联/poll_async 可查，
+	// sidecar 聚合口径与 StartBatch 一致；未装配沙箱时维持 LocalExecutor（开发态口径）。
+	if o.sandbox != nil {
+		batchID := fmt.Sprintf("bsbx-%08x", time.Now().UnixNano()%0xffffffff)
+		type sbxBatchTarget struct {
+			Target  string `json:"target"`
+			JobID   string `json:"job_id,omitempty"`
+			Log     string `json:"log"`
+			Command string `json:"command"`
+			Err     string `json:"err,omitempty"`
+		}
+		trs := make([]sbxBatchTarget, 0, len(targets))
+		var ids []string
+		startFail := 0
+		for _, t := range targets {
+			// 与 StartBatch 相同的 {{TARGET}} 单引号安全引用语义
+			instCmd := strings.ReplaceAll(command, "{{TARGET}}", "'"+strings.ReplaceAll(t, "'", `'\''`)+"'")
+			jobID, jerr := o.sbxAsyncSandboxRun(p, stageID, instCmd, templateRisk, approvedBy, timeoutSec)
+			tr := sbxBatchTarget{Target: t, Log: filepath.Join(".async", "job-"+jobID+".log"), Command: instCmd}
+			if jerr != nil {
+				tr.Err = jerr.Error()
+				startFail++
+			} else {
+				tr.JobID = jobID
+				ids = append(ids, jobID)
+			}
+			trs = append(trs, tr)
+		}
+		sidecar := map[string]any{"id": batchID, "template": command, "targets": trs,
+			"started_at": time.Now().Format(time.RFC3339Nano), "per_target_timeout_sec": timeoutSec,
+			"sandbox": true}
+		if raw, err := json.Marshal(sidecar); err == nil {
+			_ = os.WriteFile(filepath.Join(o.cfg.DataDir, p.ID, ".async", "batch-"+batchID+".json"), raw, 0o600)
+		}
+		_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID, Type: "command",
+			Input: "[batch-sbx] " + maskSensitiveText(command), Output: fmt.Sprintf("batch=%s sandbox=1 targets=%d jobs=%v started_fail=%d", batchID, len(trs), ids, startFail), Risk: templateRisk, ApprovedBy: approvedBy, CorrelationID: batchReq.CorrelationID})
+		o.log(p, stageID, fmt.Sprintf("🚀 批量任务 %s 已启动（沙箱逐目标容器执行，%d/%d 目标，逐目标隔离超时 %ds）", batchID, len(ids), len(trs), timeoutSec))
+		return fmt.Sprintf("批量任务已启动 batch=%s（沙箱逐目标容器执行，%d/%d 目标成功派发，逐目标独立超时 %ds；启动失败 %d 个已记录）。\n逐 job 用 poll_async 收结果（job id 见 batch-%s sidecar/证据记录）；单目标失败/超时不影响其余。poll 结果零产出或 killed 时必须 record_vt 登记（title 含 job id），不得写阴性结论。", batchID, len(ids), len(trs), timeoutSec, startFail, batchID)
 	}
 	batch, err := o.exec.StartBatch(p.ID, command, targets, timeoutSec)
 	if err != nil {
@@ -6097,7 +6375,7 @@ func (o *Orchestrator) toolRunBatch(ctx context.Context, p *store.Project, stage
 		ids = append(ids, tr.JobID)
 	}
 	_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID, Type: "command",
-		Input: "[batch] " + maskSensitiveText(command), Output: fmt.Sprintf("batch=%s targets=%d jobs=%v started_fail=%d", batch.ID, len(batch.Targets), ids, startFail), Risk: templateRisk, ApprovedBy: approvedBy})
+		Input: "[batch] " + maskSensitiveText(command), Output: fmt.Sprintf("batch=%s targets=%d jobs=%v started_fail=%d", batch.ID, len(batch.Targets), ids, startFail), Risk: templateRisk, ApprovedBy: approvedBy, CorrelationID: batchReq.CorrelationID})
 	o.log(p, stageID, fmt.Sprintf("🚀 批量任务 %s 已启动（%d/%d 目标，逐目标隔离超时 %ds）", batch.ID, len(ids), len(batch.Targets), batch.PerTargetTimeout))
 	return fmt.Sprintf("批量任务已启动 batch=%s（%d/%d 目标成功派发，逐目标独立超时 %ds；启动失败 %d 个已记录）。\n逐 job 用 poll_async 收结果（job id 见 batch-%s sidecar/证据记录）；单目标失败/超时不影响其余。poll 结果零产出或 killed 时必须 record_vt 登记（title 含 job id），不得写阴性结论。", batch.ID, len(ids), len(batch.Targets), batch.PerTargetTimeout, startFail, batch.ID)
 }
@@ -6382,13 +6660,36 @@ func (o *Orchestrator) toolInstallTool(ctx context.Context, p *store.Project, st
 	// v5.1.2 P0 修复：安装动作等同 L1 命令进审批矩阵（此前完全绕过审批——manual 策略下
 	// 同类 apt/pip 命令必须人工批准而本工具免批，构成审批旁路+任意包名供应链写入面）。
 	// auto 策略（l1 默认）下自动通过并留痕，行为不变但链路合规。
-	decision, aerr := o.approver.Request(ctx, p.ID, stageID,
-		fmt.Sprintf("install_tool: 安装 %s（用途: %s）", name, truncateText(purpose, 60)), tools.L1Write)
+	// v10.0.1（P0-02/P1-01）：install_tool 统一 Permit 消费——批准即签发，安装动作
+	// 执行前原子消费（原实现只 Request 不签发 Permit，构成执行通道旁路）。
+	installAction := fmt.Sprintf("install_tool: 安装 %s（用途: %s）", name, truncateText(purpose, 60))
+	// v10.0.2（P0-02）：install_tool 统一 ActionRequest 口径（摘要一致性修复）。
+	// T05-GOVERNED(install_tool)
+	itReq := o.buildActionRequest(p, stageID, "install_tool", installAction, tools.L1Write)
+	decision, permitID, aerr := o.approver.RequestAction(ctx, &itReq)
 	if aerr != nil {
 		return "审批异常: " + aerr.Error()
 	}
 	if decision != "approved" && decision != "auto-approved" {
 		return "人工审批拒绝安装 " + name + "。按 loop-core 工具纪律：改用已有同类工具并把该限制如实写入交付物，禁止编造未运行的工具输出。"
+	}
+	if permitID != "" {
+		if errTxt := o.approver.ValidateAndConsumePermit(permitID, itReq.Digest()); errTxt != "" {
+			_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+				Type: "command", Input: "install_tool " + name,
+				Output: "PERMIT_GATE: " + errTxt, Risk: tools.Forbidden, ApprovedBy: "permit-gate"})
+			return "安装被拒绝（Permit 校验失败）：" + errTxt
+		}
+		_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+			Type: "approval", Input: "permit " + permitID,
+			Output: "Permit 原子消费成功（install_tool 单次）", ApprovedBy: "permit-gate"})
+		// v10.0.2 复验（P1-01）：install_tool 纳入红队卡执行时消费——失败即阻断。
+		if cerr := o.approver.ConsumeRTCardForExecution(p.ID, installAction, stageID, "install_tool"); cerr != nil {
+			_, _ = o.store.AddEvidence(&store.EvidenceRecord{ProjectID: p.ID, Stage: stageID,
+				Type: "command", Input: "install_tool " + name,
+				Output: "RT_QUOTA_GATE: " + cerr.Error(), Risk: tools.Forbidden, ApprovedBy: "rt-quota-gate"})
+			return "安装被拒绝（红队卡配额失败）：" + cerr.Error()
+		}
 	}
 
 	// v5.7.2：代理地址解析——TOOL_PROXY 优先（部署显式配置的工具代理）；未配置时回退容器全局
@@ -6415,16 +6716,15 @@ func (o *Orchestrator) toolInstallTool(ctx context.Context, p *store.Project, st
 		if msg := o.governanceGates(p, stageID, st.cmd, "install_tool", true); msg != "" {
 			return "安装被治理门拦截：" + msg
 		}
-		res, err := o.exec.Run(ctx, p.ID, st.cmd, 300)
-		out := ""
-		if res != nil {
-			out = res.Stdout
-		}
-		log.WriteString(fmt.Sprintf("\n[%s] 退出码=%d\n%s", st.label, map[bool]int{true: 0, false: 1}[err == nil && res != nil && res.ExitCode == 0], truncateText(out, 400)))
+		// v10.0.1（P0-02 统一 SandboxManager）：安装动作经统一执行入口——沙箱装配时
+		// 隔离执行；生产模式无 Runner fail-closed 拒绝（不再假装安装成功）。
+		sbxInstall := o.sandboxedExec(ctx, p.ID, "install-"+name+"-"+fmt.Sprintf("%d", time.Now().UnixNano()%100000), st.cmd, 300)
+		out := sbxInstall.stdout
+		log.WriteString(fmt.Sprintf("\n[%s] 退出码=%d\n%s", st.label, map[bool]int{true: 0, false: 1}[sbxInstall.err == nil && sbxInstall.exit == 0], truncateText(out, 400)))
 		// 验证安装是否成功
 		verify := installVerifyCmd(name)
-		vr, _ := o.exec.Run(ctx, p.ID, verify, 15)
-		if err == nil && vr != nil && vr.ExitCode == 0 {
+		vr := o.sandboxedExec(ctx, p.ID, "install-verify-"+name, verify, 15)
+		if vr.err == nil && vr.exit == 0 {
 			installed = st.label
 			_, _ = o.exec.Run(ctx, p.ID, fmt.Sprintf("touch %s", marker), 15)
 			break
@@ -7697,32 +7997,32 @@ func (o *Orchestrator) buildContextPackMode(p *store.Project, stageID string, lo
 			b.WriteString(fmt.Sprintf("\n### 发现逐目标归属（v6.9.0 S8-⑤）：已登记 %d/%d 条 target_ref——报告按目标组织时以此为分组事实源；未登记条目收口前 update_finding 补登\n", owned, len(fs)))
 		}
 	}
-		// v8.9.0（方案 §5.1/§6.2）：身份台账块——s4/s5/s6 注入（呈现性，不新增拦截）：
-		// 七态标注 + 失效警示 + 身份维覆盖登记率；带态测试按台账引用身份，状态变化 update_identity 留痕。
-		if stageID == "s4" || stageID == "s5" || stageID == "s6" {
-			if blk := o.identityLedgerBlock(p); strings.TrimSpace(blk) != "" {
-				b.WriteString(blk + "\n")
-			}
+	// v8.9.0（方案 §5.1/§6.2）：身份台账块——s4/s5/s6 注入（呈现性，不新增拦截）：
+	// 七态标注 + 失效警示 + 身份维覆盖登记率；带态测试按台账引用身份，状态变化 update_identity 留痕。
+	if stageID == "s4" || stageID == "s5" || stageID == "s6" {
+		if blk := o.identityLedgerBlock(p); strings.TrimSpace(blk) != "" {
+			b.WriteString(blk + "\n")
 		}
-		// v9.1.1（方案 §10.3/§三 归并表）：主责引擎规划块——契约层生产消费点（死注入修复）：
-		// 阶段→主责引擎路由标注 + 引擎台账同源规划（Steps），模型每阶段见引擎视角推进要点；
-		// 专项阶段无主责引擎（§十一）不注入。呈现性注入，不新增拦截。
-		if reg := o.engineRegistry(); reg != nil {
-			if e := reg.ForStage(stageID); e != nil {
-				task := &EngineTask{ID: "ctx-" + stageID, ProjectID: p.ID, Stage: stageID,
-					Target: p.Target, Gateway: &TaskGateway{o: o}}
-				if plan, perr := e.Plan(task); perr == nil && len(plan.Steps) > 0 {
-					b.WriteString(fmt.Sprintf("\n### 主责引擎规划（v9.1.0 §10.3：主责引擎=%s %s，阶段路由 §三 归并表；规划台账同源禁手写）\n", e.Name(), plan.Engine))
-					for _, st := range plan.Steps {
-						b.WriteString("- " + st + "\n")
-					}
-					if strings.TrimSpace(plan.BudgetNote) != "" {
-						b.WriteString("- 预算注记：" + plan.BudgetNote + "\n")
-					}
-					b.WriteString("\n")
+	}
+	// v9.1.1（方案 §10.3/§三 归并表）：主责引擎规划块——契约层生产消费点（死注入修复）：
+	// 阶段→主责引擎路由标注 + 引擎台账同源规划（Steps），模型每阶段见引擎视角推进要点；
+	// 专项阶段无主责引擎（§十一）不注入。呈现性注入，不新增拦截。
+	if reg := o.engineRegistry(); reg != nil {
+		if e := reg.ForStage(stageID); e != nil {
+			task := &EngineTask{ID: "ctx-" + stageID, ProjectID: p.ID, Stage: stageID,
+				Target: p.Target, Gateway: &TaskGateway{o: o}}
+			if plan, perr := e.Plan(task); perr == nil && len(plan.Steps) > 0 {
+				b.WriteString(fmt.Sprintf("\n### 主责引擎规划（v9.1.0 §10.3：主责引擎=%s %s，阶段路由 §三 归并表；规划台账同源禁手写）\n", e.Name(), plan.Engine))
+				for _, st := range plan.Steps {
+					b.WriteString("- " + st + "\n")
 				}
+				if strings.TrimSpace(plan.BudgetNote) != "" {
+					b.WriteString("- 预算注记：" + plan.BudgetNote + "\n")
+				}
+				b.WriteString("\n")
 			}
 		}
+	}
 	// 既往阶段交付物
 	// v6.8.1：摘要行纳入 skipped 阶段——s6 被 applyPostExploitGate 跳过（用户范围决策）时，
 	// 其「后渗透未勾选…整段跳过」摘要此前对下游完全不可见（循环只认 done）：S7 无从知晓
@@ -8028,8 +8328,8 @@ func (o *Orchestrator) toolDefs() []llm.ToolDef {
 			"detail_append": str("追加到 detail 的修订说明（可选）"),
 			"remediation":   str("v5.3.7 修复建议（可选）：空缺时补写，已有则追加修订段"),
 			"target_ref":    str("v6.9.0 目标归属修正（可选）：归属的原始项目目标行"),
-			"refutations":    arr(map[string]any{"assumption": str("被排除的替代解释"), "ruled_out": str("排除依据")}, "v9.0.0 反证检查（高危升确证必填当既有反证为零）：格式同 record_finding"),
-			"source":         str("v9.0.1 来源翻转（非实测来源升确证必填）：manual_test=已人工实测复现，来源翻转随 reason 留痕——不传则非实测来源回写确证被拒"),
+			"refutations":   arr(map[string]any{"assumption": str("被排除的替代解释"), "ruled_out": str("排除依据")}, "v9.0.0 反证检查（高危升确证必填当既有反证为零）：格式同 record_finding"),
+			"source":        str("v9.0.1 来源翻转（非实测来源升确证必填）：manual_test=已人工实测复现，来源翻转随 reason 留痕——不传则非实测来源回写确证被拒"),
 		}, "id", "reason")},
 		{Name: "record_vt", Description: "v4.6 A2 验证队列：登记待验证项（线索→可调度资产）。脚本/PoC/参数字典就绪后立即登记（status=ready），S7 收口前必须逐条三选一处置。", Parameters: obj(map[string]any{
 			"title": str("验证目标一句话"), "ready_assets": str("就绪资产路径（分号分隔）"), "start_conditions": str("启动条件"),
@@ -8173,24 +8473,24 @@ func (o *Orchestrator) toolDefs() []llm.ToolDef {
 		}, "question", "identity", "kind")},
 		{Name: "list_credentials", Description: "列出本项目已入库凭据（掩码投影，明文不可检索）。authz-diff/api-idor 角色矩阵开工前先调用本工具盘点可用身份。", Parameters: obj(map[string]any{})},
 		{Name: "record_identity", Description: "v8.9.0 身份台账登记（方案 §5.1 七态身份模型）：kind ∈ anonymous/authenticated/low_privilege/high_privilege/service；凭据一律以 credential_ref（cred- 编号）引用，台账零明文（secret/password/token 类参数直接拒绝）。有效身份是带态注入（http_request auth_ref / cred_command）的使用许可来源；状态过期（expires_at）到点自动降 EXPIRED 并被有效性门拦截。灰盒差分（匿名/登录、普通/高权限、同角色异用户、同用户异租户）开工先逐身份登记台账。", Parameters: obj(map[string]any{
-			"name":          str("身份名（与凭据 identity 口径同源；多会话用 op/session-2 形态）"),
-			"kind":          str("身份能力层级：anonymous/authenticated/low_privilege/high_privilege/service"),
-			"role":          str("应用侧角色声明（如 admin/viewer，可空）"),
-			"tenant":        str("租户/适用范围声明（多租户对比测试必填，可空）"),
-			"target_ref":    str("适用目标（多目标项目归属，可空）"),
-			"source":        str("来源：user-provided/registration/loot/derived/blackbox/oob（默认 blackbox）"),
-			"auth_method":   str("验证方式：bearer/cookie/basic/session/oauth/api-key（可空）"),
+			"name":           str("身份名（与凭据 identity 口径同源；多会话用 op/session-2 形态）"),
+			"kind":           str("身份能力层级：anonymous/authenticated/low_privilege/high_privilege/service"),
+			"role":           str("应用侧角色声明（如 admin/viewer，可空）"),
+			"tenant":         str("租户/适用范围声明（多租户对比测试必填，可空）"),
+			"target_ref":     str("适用目标（多目标项目归属，可空）"),
+			"source":         str("来源：user-provided/registration/loot/derived/blackbox/oob（默认 blackbox）"),
+			"auth_method":    str("验证方式：bearer/cookie/basic/session/oauth/api-key（可空）"),
 			"credential_ref": str("凭据仓库 cred- 编号（认证类身份必挂；匿名身份留空）"),
-			"expires_at":    str("会话过期时间 RFC3339（已知有效期时填写，到点自动降 EXPIRED）"),
-			"note":          str("补充说明（不含任何明文凭据）"),
+			"expires_at":     str("会话过期时间 RFC3339（已知有效期时填写，到点自动降 EXPIRED）"),
+			"note":           str("补充说明（不含任何明文凭据）"),
 		})},
 		{Name: "update_identity", Description: "v8.9.0 身份状态流转：active/expired/invalid/revoked（reason 必填留痕）。会话失效、凭据轮换、权限回收、重新验证后恢复均须流转台账——失效身份的带态注入被有效性门拦截；会话失效/续期行为测试以失效身份按 EXPIRED 语义执行并经 update_coverage identity_ref 登记观测。", Parameters: obj(map[string]any{
-			"id":            str("record_identity 返回的 idn- 编号"),
-			"state":         str("目标状态：active/expired/invalid/revoked"),
-			"reason":        str("流转依据（必填：失效依据/重新验证方式/凭据轮换说明）"),
-			"expires_at":    str("新过期时间 RFC3339（续期/恢复时填写）"),
+			"id":             str("record_identity 返回的 idn- 编号"),
+			"state":          str("目标状态：active/expired/invalid/revoked"),
+			"reason":         str("流转依据（必填：失效依据/重新验证方式/凭据轮换说明）"),
+			"expires_at":     str("新过期时间 RFC3339（续期/恢复时填写）"),
 			"credential_ref": str("换挂凭据 cred- 编号（凭据轮换时填写）"),
-			"note":          str("补充说明"),
+			"note":           str("补充说明"),
 		})},
 		{Name: "record_rt_card", Description: "v9.2.0 红队授权任务卡（方案 §6.3：红队模式不等于关闭限制）：持久化/横向/提权/影响类高影响动作必须持显式独立授权任务——建卡即生成 L2 审批工单（kind=rt_card），人工批准后卡激活，对应类 L2 动作放行；未激活前被 RT_CARD_REQUIRED 拦截；卡到期自动失效。", Parameters: obj(map[string]any{
 			"category":       str("高影响动作类别：persistence（持久化/驻留/权限维持）/lateral（横向/内网/pivot）/privesc（提权/逃逸）/impact（数据修改/业务影响）"),
@@ -8212,19 +8512,19 @@ func (o *Orchestrator) toolDefs() []llm.ToolDef {
 			"id": str("cred- 编号"),
 		}, "id")},
 		{Name: "http_request", Description: "结构化 HTTP 请求工具（带态测试首选）：auth_ref 注入 Authorization/Cookie 后发送；治理/审批/留证与 run_command 同级（写方法至少 L1）。请求行/响应头/body 落证据（凭据掩码）；大响应自动溢出落盘。角色矩阵对比 = 对同一请求切换 auth_ref 分别发送再 diff。", Parameters: obj(map[string]any{
-			"url":      str("完整 URL（http/https）"),
-			"method":   str("GET/POST/PUT/DELETE/PATCH/HEAD/OPTIONS，默认 GET"),
-			"headers":  map[string]any{"type": "object", "description": "附加请求头（JSON 对象，如 {\"Content-Type\":\"application/json\"}）", "additionalProperties": map[string]any{"type": "string"}},
-			"body":     str("请求体（可空）"),
-			"auth_ref": str("凭据引用：cred-<id> 或 identity:<身份名>（可空=匿名请求）"),
+			"url":                  str("完整 URL（http/https）"),
+			"method":               str("GET/POST/PUT/DELETE/PATCH/HEAD/OPTIONS，默认 GET"),
+			"headers":              map[string]any{"type": "object", "description": "附加请求头（JSON 对象，如 {\"Content-Type\":\"application/json\"}）", "additionalProperties": map[string]any{"type": "string"}},
+			"body":                 str("请求体（可空）"),
+			"auth_ref":             str("凭据引用：cred-<id> 或 identity:<身份名>（可空=匿名请求）"),
 			"session_expiry_probe": map[string]any{"type": "boolean", "description": "v8.9.1 会话失效探测（可选）：true 时放行纯 EXPIRED 身份的过期凭据投递——观测 401/刷新跳转/续期行为（方案 §5.1）；观测须 update_coverage identity_ref 登记；INVALID/REVOKED 不放行"},
-			"timeout":  str("超时秒数（默认 30，上限 300）"),
+			"timeout":              str("超时秒数（默认 30，上限 300）"),
 		}, "url")},
 		{Name: "cred_command", Description: "带凭据命令模板执行：模板中用 ${CRED_USERNAME}/${CRED_SECRET}/${CRED_TOKEN}/${CRED_PASSWORD} 占位（hydra/curl/ffuf 等命令行工具带凭据时使用）。占位符用裸形态或整段单引号形态（'${CRED_SECRET}'）；禁止把占位符写在含其他内容的单引号串内（引擎会确定性拒绝——单引号内命令替换不生效）。密文经临时文件中介注入，命令文本/审批/证据/日志全程无明文，执行后临时文件即删。治理与审批与 run_command 完全同级。", Parameters: obj(map[string]any{
-			"template":       str("命令模板（含 ${CRED_*} 占位符，如 hydra -l ${CRED_USERNAME} -p ${CRED_SECRET} …）"),
-			"credential_ref": str("凭据引用：cred-<id> 或 identity:<身份名>"),
+			"template":             str("命令模板（含 ${CRED_*} 占位符，如 hydra -l ${CRED_USERNAME} -p ${CRED_SECRET} …）"),
+			"credential_ref":       str("凭据引用：cred-<id> 或 identity:<身份名>"),
 			"session_expiry_probe": map[string]any{"type": "boolean", "description": "v8.9.1 会话失效探测（可选）：true 时放行纯 EXPIRED 身份的过期凭据投递，观测会话失效行为（§5.1）；INVALID/REVOKED 不放行；观测须落身份维覆盖单元"},
-			"reason":         str("执行原因（展示给审批人）"),
+			"reason":               str("执行原因（展示给审批人）"),
 		}, "template", "credential_ref", "reason")},
 		// ---- v7.1.0 PAE 自主决策框架（提议-裁决-升维，零人工裁决点，账本全程留痕）----
 		{Name: "propose", Description: "自主决策提议：跨单元资源动作（聚焦回环/预算转移/可达性重排/深化扩展/WAF 变异攻坚/链路计划/探索任务/横向边/复测卡）经本工具提交结构化提议，引擎按确定性规则集即时裁决（无人工等待）。提议三要素：rationale 一句话可证伪理由 + evidence_refs 证据引用数组（evidence/ 路径或 fact:/F-/VT-/CD- 编号，必须真实可达——空想提议被拒收；注意证据编号必须填进 evidence_refs 数组参数，只写在 rationale 文本里不算）+ focus 聚焦范围。关键 kind 触发条件：depth_extend=该覆盖单元最近 2 轮有新增确证信息（finding/coverage vulnerable/黑板 confirmed）仍需深挖（单元硬顶 8 轮，无增量立即 needs_follow_up）；mutation_campaign=该单元已 update_coverage=waf_blocked 且 load_skill waf-fingerprint 留过指纹（族 ≤3、每候选 ≤6 请求、单脚本批量）；explorer_mission=后台扫描等待期/收口前空隙派探索代理（产出仅 record_candidate）。被拒（denied）后动作绑定：解析回执原因码 → 仅修回执点名参数（如 NO_EVIDENCE=补 evidence_refs 数组，回执尾附当前可引用示例）→ 立即重提一次，禁止原样重提；同族三次被拒触发升维提示（以更高抽象层重新提议或保守降级 record_vt）。批准后执行，结果用 update_proposal 回写账本。", Parameters: obj(map[string]any{
@@ -8287,6 +8587,23 @@ func looksLikeSecret(v string) bool {
 // saveLiveP v8.2.0 E4：活指针持久化——与 HTTP 侧字段写共用 livePmu 串行化，
 // 消除「策略切换写字段 vs 流水线 marshal」的 data race（40+ 调用点统一入口）。
 func (o *Orchestrator) saveLiveP(p *store.Project) error {
+	// v10.0.2（K1，用户实报项目（ID 已脱敏））：终态回写防护——Kill 前取的旧快照
+	// （status=running）随后 saveLiveP 会把 killed 覆盖回 running 并抹除 KillReason
+	//（生产实证：status=running 且 kill_reason 空）。单点收口：检测到存量终态
+	// killed 而来参非 killed 时，强制回终态并保留熔断痕迹，响亮留痕。
+	if cur, gerr := o.store.GetProject(p.ID); gerr == nil && cur != nil {
+		if cur.Status == "killed" && p.Status != "killed" {
+			incoming := p.Status
+			p.Status = "killed"
+			if p.KillReason == "" {
+				p.KillReason = cur.KillReason
+			}
+			if p.FinishedAt == "" {
+				p.FinishedAt = cur.FinishedAt
+			}
+			log.Printf("⛔ 终态防护：项目 %s 的旧快照回写被拦截（%s → 保持 killed，熔断原因保留）", p.ID, incoming)
+		}
+	}
 	o.livePmu.Lock()
 	err := o.store.SaveProject(p)
 	o.livePmu.Unlock()
@@ -8307,6 +8624,22 @@ func (o *Orchestrator) log(p *store.Project, stage, text string) {
 	if o.bus != nil {
 		o.bus.Publish(p.ID, "log", map[string]any{"stage": stage, "text": text, "ts": time.Now().Format("15:04:05"), "seq": seq})
 	}
+}
+
+// auditDeny v10.0.3（BUG-003）：dispatch/toolRun 通道治理拒绝统一落 audit_events（追加不可变）。
+// 此前仅 E1-E5 网关路径写审计（engines.go AppendAudit），chat/run_command 等通道的
+// PEP-07/治理门/Forbidden/Kill 拒绝只落 Evidence+Stream——审计页面对被拦动作不可见，
+// 违背「失败路径也必须记录」的审计契约。ALLOW 决策已有 Approval/Permit/Evidence 链留痕，不在此重复。
+func (o *Orchestrator) auditDeny(p *store.Project, stage, tool, action, reason string) {
+	_, _ = o.store.AddAuditEvent(&store.AuditEventRecord{
+		ProjectID:  p.ID,
+		EngineID:   tool,
+		Action:     truncateText(action, 300),
+		Decision:   "DENY",
+		ReasonCode: truncateText(reason, 120),
+		Actor:      "pep",
+		CreatedAt:  time.Now(),
+	})
 }
 
 // usageCtx v7.5.0（A3/A4）：记账上下文——供零 usage 估算兜底与调用种类分账。
@@ -8350,10 +8683,16 @@ func (o *Orchestrator) accountUsageC(p *store.Project, stage string, u llm.Usage
 	}
 	if rec, err := o.store.AddUsageExt(p.ID, stage, in, out, int64(u.CacheReadTokens), int64(u.CacheWriteTokens)); err == nil && o.bus != nil {
 		o.bus.Publish(p.ID, "usage", rec)
+	} else if err != nil {
+		// BUG-V101-007 修复（历史 BUG-CAND-24）：用量明细落库失败不再静默吞掉——
+		// 成本账本完整性依赖此记录（对账/预算/单漏洞成本都以 usage_calls 为事实源）。
+		log.Printf("[usage] AddUsageExt 落库失败 project=%s stage=%s in=%d out=%d err=%v", p.ID, stage, in, out, err)
 	}
-	_ = o.store.SaveUsageCall(&store.UsageCallRecord{ProjectID: p.ID, Kind: uc.kind, Stage: stage,
+	if err := o.store.SaveUsageCall(&store.UsageCallRecord{ProjectID: p.ID, Kind: uc.kind, Stage: stage,
 		Model: u.ProviderModel, InTokens: in, OutTokens: out,
-		CacheRead: int64(u.CacheReadTokens), Estimate: estimated, CacheReset: uc.cacheReset, At: time.Now()})
+		CacheRead: int64(u.CacheReadTokens), Estimate: estimated, CacheReset: uc.cacheReset, At: time.Now()}); err != nil {
+		log.Printf("[usage] SaveUsageCall 落库失败 project=%s kind=%s stage=%s err=%v", p.ID, uc.kind, stage, err)
+	}
 	o.mu.Lock()
 	o.tokens[p.ID] += total
 	o.mu.Unlock()
@@ -8424,9 +8763,20 @@ func (o *Orchestrator) skillLoadIssues(p *store.Project, stageID string) []strin
 }
 
 // auxClientFor v7.5.0（E2）：辅助调用（反思门/导师/参谋/压缩摘要器）路由——配置 aux_model
-// 时用主 client 指向辅助档模型；未配置时与主模型完全一致（零行为变化）。
+// 时用辅助档模型；未配置时与主模型完全一致（零行为变化）。
+// BUG-V101-011 路由增强（v10.1.0 全流程验证，模型分层落地前提）：aux_model 命中多模型
+// 注册表（settings/models，ID 形如 m1793…）时改走注册表客户端——原实现恒用默认客户端
+// （config.json llm.base_url），多供应商部署下默认端点不可用时辅助线整体失效。
+// 未命中注册表保持旧口径（默认客户端 + 模型名，单供应商部署兼容）。
 func (o *Orchestrator) auxClientFor(p *store.Project) (llm.Client, string) {
 	if m := strings.TrimSpace(o.cfg.LLM.AuxModel); m != "" {
+		o.clientMu.RLock()
+		c, ok := o.clients[m]
+		name := o.models[m]
+		o.clientMu.RUnlock()
+		if ok && name != "" {
+			return c, name
+		}
 		return o.LLM(), m
 	}
 	return o.clientFor(p)
@@ -8830,8 +9180,8 @@ func (o *Orchestrator) exportArtifacts(p *store.Project) {
 	}
 	// v8.3.2 D5：rules 数组（ruleId→severity/description，标准 SARIF 工具规则声明）
 	type sarifRule struct {
-		ID       string `json:"id"`
-		Level    string `json:"defaultConfiguration,omitempty"`
+		ID               string `json:"id"`
+		Level            string `json:"defaultConfiguration,omitempty"`
 		ShortDescription struct {
 			Text string `json:"text"`
 		} `json:"shortDescription"`
@@ -8875,7 +9225,10 @@ func (o *Orchestrator) s7DeliverableIssues(p *store.Project) []string {
 	}
 	corpus := o.s7DispositionCorpus(p)
 	issues := []string{}
-	named := []struct{ name string; keywords []string }{
+	named := []struct {
+		name     string
+		keywords []string
+	}{
 		{"《影响评估》", []string{"影响评估", "impact", "业务影响"}},
 		{"《清理确认清单》或《待续清单》", []string{"清理确认", "待续清单", "待续", "移交清单"}},
 	}
@@ -11389,9 +11742,8 @@ func truncateText(s string, n int) string {
 // taskGraphFor 项目阶段任务图（惰性创建；已有快照则恢复——重启不丢调度状态）。
 // DomainRepo v9.9.0：获取 DomainRepository（方案 V1.1 §7.4 R06 生产接管）。
 func (o *Orchestrator) DomainRepo() *DomainRepository {
-	if o.repo == nil {
-		o.repo = NewDomainRepository(o.store)
-	}
+	// v10.0.1（P1-03）：sync.Once 并发初始化保护（原懒初始化无同步——并发首次访问竞态）。
+	o.repoOnce.Do(func() { o.repo = NewDomainRepository(o.store) })
 	return o.repo
 }
 
@@ -11443,7 +11795,7 @@ func (o *Orchestrator) loadTaskGraph(st *store.Store, projectID, stage string) (
 }
 
 // RevokePermitsOnKill v9.7.2（方案 V1.1 §3.4 V3）：项目熔断撤销全部 active Permit
-//（bbolt 事务内批量 revoked；修复前熔断不传播到执行凭据——5 分钟时效内仍可消费）。
+// （bbolt 事务内批量 revoked；修复前熔断不传播到执行凭据——5 分钟时效内仍可消费）。
 func (o *Orchestrator) RevokePermitsOnKill(projectID string) {
 	if o.store == nil {
 		return
@@ -11459,37 +11811,90 @@ func (o *Orchestrator) RunSchedulerOnce(projectID string) []SchedulerResult {
 	var results []SchedulerResult
 	reg := o.engineRegistry()
 	p, perr := o.store.GetProject(projectID)
-	if perr != nil {
-		return results
+	if perr != nil || p.Status == "killed" {
+		return results // v10.0.1（P0-03）：熔断项目调度即刻停（in-flight tick 随 ctx 中止）
 	}
+	// v10.0.1（P0-03）：生产消费闭环——Acquire 租约并发恰一个成功；Plan/Execute 错误
+	// 不再静默保留 READY；结果必须经 Engine.Validate；BLOCKED/WAIT_APPROVAL 不降级 FAILED；
+	// 失败有限重试带退避（schedRetry 记账）。
+	owner := schedulerWorkerOwner(projectID)
+	const lease = 5 * time.Minute
 	for _, stage := range []string{"s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"} {
 		g := o.taskGraphFor(projectID, stage)
 		if g == nil {
 			continue
 		}
-		ready := g.Ready()
-		for _, taskID := range ready {
+		for _, taskID := range g.Ready() {
 			e := reg.ForStage(stage)
 			if e == nil {
 				continue
 			}
+			// 重试退避窗口内不拾取
+			if !o.retryEligible(projectID, stage, taskID) {
+				continue
+			}
+			// Acquire 租约：他人租约未过期/已终态 → 跳过（并发 Worker 恰一个成功）
+			if !g.Acquire(taskID, owner, lease) {
+				continue
+			}
+			// v10.0.2（P0-07）：Acquire 即持久化（RUNNING+租约+Attempt 落盘）——
+			// 崩溃后过期租约可恢复，重启不丢执行态。
+			_ = o.persistTaskGraph(o.store, projectID, stage, g)
 			task := &EngineTask{ID: taskID, ProjectID: projectID, Stage: stage,
 				Target: p.Target, Gateway: &TaskGateway{o: o, ProjectID: projectID},
-				Payload: o.payloadFromLabels(stage, g, taskID)}
-			plan, _ := e.Plan(task)
+				Payload: o.payloadFromLabels(stage, g, taskID), Ctx: o.projectRunCtx(projectID)}
+			fail := func(status, reason string) {
+				o.recordRetry(projectID, stage, taskID, status)
+				switch status {
+				case "blocked":
+					g.MarkBlocked(taskID) // WAIT_APPROVAL/阻断不降级 FAILED
+				default:
+					if o.retryExhausted(projectID, stage, taskID) {
+						g.MarkFailed(taskID)
+					} else {
+						g.ResetForRetry(taskID) // 有限重试：回 READY，退避窗口控制再拾取
+					}
+				}
+				_ = o.persistTaskGraph(o.store, projectID, stage, g)
+				results = append(results, SchedulerResult{
+					Stage: stage, TaskID: taskID, Engine: e.Name(),
+					Status: status, ReasonCode: reason})
+			}
+			plan, perr := e.Plan(task)
+			if perr != nil {
+				fail("failed", "PLAN_FAILED("+truncateText(perr.Error(), 100)+")")
+				continue
+			}
 			if plan == nil {
+				fail("blocked", "PLAN_EMPTY(引擎未产出可执行计划)")
 				continue
 			}
-			res, _ := e.Execute(task, plan)
+			res, xerr := e.Execute(task, plan)
+			if xerr != nil {
+				fail("failed", "EXECUTE_FAILED("+truncateText(xerr.Error(), 100)+")")
+				continue
+			}
 			if res == nil {
+				fail("failed", "EXECUTE_EMPTY(引擎无结果)")
 				continue
 			}
-			// 状态写回
+			// 执行结果必须经过 Validate（方案 P0-03：Scheduler 必须调用 Engine.Validate）
+			if v, verr := e.Validate(task, res); verr != nil {
+				fail("failed", "VALIDATE_ERROR("+truncateText(verr.Error(), 100)+")")
+				continue
+			} else if v != nil && !v.OK {
+				fail("failed", "VALIDATE_FAILED("+truncateText(strings.Join(v.Issues, ";"), 100)+")")
+				continue
+			}
+			// 状态写回：succeeded→SUCCEEDED；blocked/wait_approval→BLOCKED；denied/其他→按重试策略
+			o.clearRetry(projectID, stage, taskID)
 			switch res.Status {
 			case "succeeded":
 				g.MarkSucceeded(taskID)
-			case "denied", "blocked":
-				g.MarkFailed(taskID)
+			case "blocked", "wait_approval":
+				g.MarkBlocked(taskID)
+			case "denied":
+				g.MarkFailed(taskID) // 治理拒绝为终态：重试无意义（同参数仍会被拒）
 			default:
 				g.MarkFailed(taskID)
 			}
@@ -11501,6 +11906,60 @@ func (o *Orchestrator) RunSchedulerOnce(projectID string) []SchedulerResult {
 		}
 	}
 	return results
+}
+
+// ---------- P0-03 失败重试记账（有限次+退避；Orchestrator 级，跨阶段图共享） ----------
+
+// schedRetryState 单任务重试记账。
+type schedRetryState struct {
+	attempts  int
+	notBefore time.Time
+}
+
+const (
+	schedMaxRetries   = 2                // 最大重试次数（超过即终态 FAILED）
+	schedRetryBackoff = 15 * time.Second // 退避基窗（attempt n → n*15s）
+)
+
+// retryEligible 退避窗口内不拾取。
+func (o *Orchestrator) retryEligible(projectID, stage, taskID string) bool {
+	o.retryMu.Lock()
+	defer o.retryMu.Unlock()
+	rs, ok := o.schedRetry[projectID+"|"+stage+"|"+taskID]
+	return !ok || !time.Now().Before(rs.notBefore)
+}
+
+// recordRetry 失败记账：attempts+1，退避窗口=attempts*基窗。
+func (o *Orchestrator) recordRetry(projectID, stage, taskID, status string) {
+	o.retryMu.Lock()
+	defer o.retryMu.Unlock()
+	key := projectID + "|" + stage + "|" + taskID
+	if o.schedRetry == nil {
+		o.schedRetry = map[string]*schedRetryState{}
+	}
+	rs := o.schedRetry[key]
+	if rs == nil {
+		rs = &schedRetryState{}
+		o.schedRetry[key] = rs
+	}
+	rs.attempts++
+	rs.notBefore = time.Now().Add(time.Duration(rs.attempts) * schedRetryBackoff)
+	_ = status
+}
+
+// retryExhausted 重试是否已耗尽（耗尽即落终态 FAILED）。
+func (o *Orchestrator) retryExhausted(projectID, stage, taskID string) bool {
+	o.retryMu.Lock()
+	defer o.retryMu.Unlock()
+	rs := o.schedRetry[projectID+"|"+stage+"|"+taskID]
+	return rs != nil && rs.attempts > schedMaxRetries
+}
+
+// clearRetry 任务成功后清除记账。
+func (o *Orchestrator) clearRetry(projectID, stage, taskID string) {
+	o.retryMu.Lock()
+	defer o.retryMu.Unlock()
+	delete(o.schedRetry, projectID+"|"+stage+"|"+taskID)
 }
 
 // SchedulerResult 调度结果（结构化可观测，方案 V1.1 §10.2）。
@@ -11534,9 +11993,9 @@ func (o *Orchestrator) payloadFromLabels(stage string, g *TaskGraph, taskID stri
 		if cmd, ok := lbl["command"]; ok {
 			return &EnginePayload{Action: &ActionSpec{
 				Name: taskID, Command: cmd,
-				PositiveObs: lbl["positive_obs"],
+				PositiveObs:      lbl["positive_obs"],
 				CoverageEndpoint: lbl["coverage_endpoint"],
-				VulnClass: lbl["vuln_class"]}}
+				VulnClass:        lbl["vuln_class"]}}
 		}
 	case stage == "s6" || stage == "s7":
 		if fr, ok := lbl["finding_refs"]; ok {

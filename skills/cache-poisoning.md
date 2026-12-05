@@ -46,7 +46,4 @@ curl -sk -H "X-Forwarded-Host: <可控探针域>" -i "https://目标/" | head -2
 可缓存扩展名清单：`.css .js .jpg .png .gif .svg .ico .woff .woff2 .ttf .pdf`（.json 视 CDN）。路径变体补：`/account/profile/..%2fstatic/app.css`（穿越式）、尾部空格 `/profile .css`、`/dashboard/data.json`；机制表（CDN 按完整路径含扩展名缓存/应用忽略尾段/Nginx 中间改写）。OG/canonical meta 注入落地：`<meta property="og:image" content="https://evil.com/...">`、`<link rel="canonical" href="https://evil.com/">` → JS 路径 XSS/canonical 钓鱼/SEO 劫持。unkeyed 头补 `X-Forwarded-Server`。修复判据行：仅缓存显式静态路径 `/static/*`；认证端点 `Cache-Control: no-store, private`；`Vary: Cookie`；反射头全入缓存键；CDN 剥未知头。
 ## v4.8 M6 工具通道兼容性声明
 
-> 口径（loop-core v4.8 纪律 3）：先 probe 后 batch——每个外部工具对目标首次使用前先用小样本探针确认可用性，探针被拦/挂起先切适配通道再批量；探针结果写入交付物工具声明小节。各工具在「挑战型 WAF / 封闭站」下的可用性与适配通道：
-
-- ffuf：挑战页统一指纹会掩盖响应长度差异（假阴性）——先 probe 2 个请求人工核对差异真实性；适配通道：会话态 cookie/UA 注入后跑；封闭站签名校验目标改浏览器代理。
-- curl：低频手工请求始终可用——也是挑战态复放的最小工具（channel-snapshot 快照 cookie/UA 复放）；禁用它做大批量枚举。
+> 通用工具通道、挑战态假阴性与适配方式统一见 `load_skill tool-channels`；本技能只保留专属差异。

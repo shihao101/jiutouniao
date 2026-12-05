@@ -32,18 +32,25 @@ func TestB1CardConsumedOnGatePass(t *testing.T) {
 	if err := o.approver.Decide(card.ApprovalID, true, "tester"); err != nil {
 		t.Fatal(err)
 	}
-	// 第一次动作：放行 + 卡配额扣减为 1/2
+	// v10.0.1（P1-02 新时序）：审批放行不扣卡（预留=校验）；配额在实际执行入口原子消费
 	action := "横向移动到 10.0.0.31 执行枚举"
 	decision, err := o.approver.Request(context.Background(), p.ID, "s6", action, "L2")
 	if err != nil || decision == "" {
 		t.Fatalf("第一次动作应放行: %v", err)
 	}
 	got2, _ := st.GetRedTeamTask(p.ID, card.ID)
-	if got2.ConsumedCount != 1 {
-		t.Fatalf("B1 门放行后卡配额应扣减（修复前盖章未消费），实得 %d/2", got2.ConsumedCount)
+	if got2.ConsumedCount != 0 {
+		t.Fatalf("B1 新时序：审批放行必须零消耗（执行时消费），实得 %d/2", got2.ConsumedCount)
+	}
+	// 执行入口原子消费 → 1/2
+	o.approver.ConsumeRTCardForExecution(p.ID, action, "s6", "run_command")
+	got2b, _ := st.GetRedTeamTask(p.ID, card.ID)
+	if got2b.ConsumedCount != 1 {
+		t.Fatalf("B1 执行入口消费后配额应为 1/2，实得 %d/2", got2b.ConsumedCount)
 	}
 	// 消费两次后配额耗尽 → 第三次动作拒绝
 	_, _ = o.approver.Request(context.Background(), p.ID, "s6", action, "L2")
+	o.approver.ConsumeRTCardForExecution(p.ID, action, "s6", "run_command")
 	got3, _ := st.GetRedTeamTask(p.ID, card.ID)
 	if got3.ConsumedCount < 2 {
 		t.Fatalf("第二次动作应继续扣减，实得 %d", got3.ConsumedCount)

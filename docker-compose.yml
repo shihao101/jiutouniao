@@ -14,19 +14,25 @@ services:
       # 构建期代理（npm/go/apt）按需注入：本地/测试环境在 docker-compose.override.yml 提供，
       # 公开分发默认直连（国内源 goproxy.cn/npmmirror/多镜像 apt 已内置，实测直连更快）
       args:
-        RUNTIME_BASE: ${RUNTIME_BASE:-vxcontrol/kali-linux:latest}
+        # v10.0.1（P0-05）：默认摘要锁定（与 Dockerfile ARG 一致，不被 latest 静默覆盖）
+        RUNTIME_BASE: ${RUNTIME_BASE:-vxcontrol/kali-linux@sha256:7f803e5be80ec33dcf4228d9702ea1264658b43301e9d6bf3bce6cf8b1077399}
         HTTP_PROXY: ${HTTP_PROXY:-}
         HTTPS_PROXY: ${HTTPS_PROXY:-}
     image: jiutouniao:latest
     container_name: jiutouniao
     init: true # tini 作为 PID1 回收孤儿进程（扫描器子进程超时被杀后曾以僵尸态累积）
     ports:
-      # v5.1.2a：可配置绑定——默认全网卡（远程访问场景，恢复 5.1.1 前行为）；
-      # 加固方式：.env 里设 JT_WEB_BIND=127.0.0.1（仅本机）并必改 ADMIN_PASSWORD；
-      # 公网暴露务必前置反代+TLS+强口令（tunnel profile 仅测试用）
-      - "${JT_WEB_BIND:-0.0.0.0}:8787:8787"
+      # v10.0.1（P0-05）：默认仅本机绑定（远程访问场景显式设 JT_WEB_BIND=0.0.0.0，
+      # 并前置反代+TLS+强口令；公网暴露不再静默全网卡）。
+      - "${JT_WEB_BIND:-127.0.0.1}:8787:8787"
     environment:
       - AUTH_TOKEN=${AUTH_TOKEN:-}
+      # v10.0.1（P0-05）：沙箱 Docker Daemon 连接——默认空（本机 CLI 走默认 socket，
+      # 但容器内无 socket 不可用，sandbox_required=true 时必须二选一）：
+      #   a) 挂载宿主 socket（近似宿主 root 权限，安全边界自担）：volumes 加
+      #      - /var/run/docker.sock:/var/run/docker.sock
+      #   b) 远程 Daemon：DOCKER_HOST=tcp://<host>:2375（TLS 强烈建议）
+      - DOCKER_HOST=${DOCKER_HOST:-}
       - CREDENTIALS_MASTER_KEY=${CREDENTIALS_MASTER_KEY:-}
       - ADMIN_USER=${ADMIN_USER:-}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
