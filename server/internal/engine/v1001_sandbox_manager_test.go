@@ -178,11 +178,17 @@ func TestWB_RunAsyncTrueAsync(t *testing.T) {
 				if job["exit_code"].(float64) != 0 {
 					t.Fatalf("W-B 退出码应 0: %+v", job)
 				}
-				evs, _ := st.ListEvidence(p.ID)
-				for _, e := range evs {
-					if strings.Contains(e.Input, "sbx-wb-async") {
-						return
+				// 终态落盘与证据落库是两步（job 先 finished、Evidence 随后写）——
+				// 单次检查在慢环境（CI）会漏读。轮询等待证据出现。
+				evDeadline := time.Now().Add(3 * time.Second)
+				for time.Now().Before(evDeadline) {
+					evs, _ := st.ListEvidence(p.ID)
+					for _, e := range evs {
+						if strings.Contains(e.Input, "sbx-wb-async") {
+							return
+						}
 					}
+					time.Sleep(50 * time.Millisecond)
 				}
 				t.Fatal("W-B 异步沙箱任务必须产生 Evidence")
 			}
