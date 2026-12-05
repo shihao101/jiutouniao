@@ -203,7 +203,9 @@ func TestShellSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got string
-	deadline := time.Now().Add(5 * time.Second)
+	// CI runner 的 bash -lc 需加载体积较大的 /etc/profile.d 与用户 profile（实测 GitHub
+	// ubuntu 镜像可达数秒），5s 窗口会假阴性——放宽到 20s，本测试只验合流不验启动速度。
+	deadline := time.Now().Add(20 * time.Second)
 	for {
 		out, ok := e.ReadShell("p1", sess.ID)
 		if !ok {
@@ -287,7 +289,9 @@ func TestShellSessionStderrMerge(t *testing.T) {
 	}
 	defer e.CloseShell("p1", sess.ID)
 	var got string
-	deadline := time.Now().Add(5 * time.Second)
+	// CI runner 的 bash -lc 需加载体积较大的 /etc/profile.d 与用户 profile（实测 GitHub
+	// ubuntu 镜像可达数秒），5s 窗口会假阴性——放宽到 20s，本测试只验合流不验启动速度。
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		out, _ := e.ReadShell("p1", sess.ID)
 		got += out

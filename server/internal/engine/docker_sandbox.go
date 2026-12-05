@@ -106,7 +106,12 @@ func (r *DockerSandboxRunner) Prepare(ctx context.Context, taskID, projectID str
 		return nil, fmt.Errorf("SBX_HOST_PATH_MISSING(宿主挂载源 %s 不可访问——检查 sandbox_host_workspace_root 映射与卷挂载)", hostDir)
 	}
 	// v9.6.0（方案 V1.0 §6.2）：任务目录属主对齐容器运行用户（uid 1000 非 root）。
-	_ = os.Chown(dir, 1000, 1000)
+	// v10.1.2 修复（非 root 宿主）：chown 需要特权——以普通用户运行引擎时（CI runner、
+	// 非 root 部署）会失败，容器内 uid 1000 随即 Permission denied。失败时降级 0777
+	// 兜底（目录仅承载本任务工作区，且容器侧仍受 cap-drop/网络隔离约束）。
+	if err := os.Chown(dir, 1000, 1000); err != nil {
+		_ = os.Chmod(dir, 0o777)
+	}
 	return &dockerSandboxHandle{runner: r, taskDir: dir, hostTaskDir: hostDir, taskID: taskID}, nil
 }
 
